@@ -6,7 +6,8 @@ no model spend. It answers "does rtk save context at the tool level?"
 independently of superpowers or the skill chain.
 
 ```bash
-npm run bench:tools                       # full corpus (~15 min)
+npm run bench:jm                          # jcodemunch / graphify comparison (~25 min)
+npm run bench:tools                       # rtk replay, full corpus (~15 min)
 npm run bench:tools -- --limit 200        # quick sample
 npm run bench:tools -- --reuse-records    # recompute coverage + overhead only
 ```
@@ -70,3 +71,48 @@ and paths from private repos). Only aggregate tables belong in commits or PRs.
   ~305 tok each), rig's stale-test warning ~171k tok (255 injections, ~670 tok
   each — the list grows across worktrees and scratch files), rig router ~8k,
   zero-defect ~6k. SessionStart context: ~1.4k tok per main session.
+
+## jcodemunch and graphify (`run-jm.ts`)
+
+Uses only repos jcodemunch has **already** indexed (nothing new is indexed;
+jcodemunch may refresh stale entries of those indexes, as it does in normal
+use), through a stdio MCP client (`mcp-client.ts`).
+
+- **(a) Whole-file Read vs outline:** every corpus `Read` of a code file with
+  no offset/limit, sized as Claude Code shows it (`cat -n` prefixes, 2,000
+  lines × 2,000 chars) from the current file, against `get_file_outline`, and
+  outline plus one median-sized symbol body (the usual follow-up
+  `get_symbol_source`). Reads followed by an `Edit` of the same file in the
+  same session are counted but excluded: Claude Code requires that Read.
+- **(b) Identifier search:** `Grep` calls and Bash `grep`/`rg` that rig's
+  divert heuristic scores as symbol searches, re-run as `grep -rnI` over the
+  repo (capped at 30k chars), against `search_symbols`, `check_references`
+  and `graphify explain` (repos with a `graphify-out/graph.json`).
+- An empty outline or lookup comes back as a normal, non-error result (e.g.
+  `{"symbols":[]}` for a file the index lacks); those are excluded, not
+  counted as savings.
+
+### Results (2026-12-09)
+
+37 indexed repos; 5,608 Read calls, 1,408 whole-file code reads.
+
+| | measured | result |
+| --- | --- | --- |
+| Files read whole that the repo's index holds | 55 of 316 | 83% missing from the index |
+| Whole-file reads that preceded an Edit | 91 of 131 | not replaceable |
+| Exploration reads: outline vs Read | 40 reads | −72% (outline + one symbol: −69%) |
+| Identifier grep → `search_symbols` | 41 | −81% (median ratio 0.25) |
+| Identifier grep → `check_references` | 20 | −62% |
+| Identifier grep → `graphify explain` | 9 | −92% |
+
+- **Per call, jcodemunch saves far more than rtk** (60–80% vs ~10%), but it
+  applies to few calls: identifier searches are ~460 of 58k Bash+Grep calls,
+  and most whole-file reads precede an edit.
+- **Index coverage is the bottleneck.** Most files agents read whole were not
+  in their repo's index (stale index, the per-folder file cap, or new files).
+- `search_symbols` is fuzzy and nearly always returns something; a non-empty
+  result is not proof it answered the question.
+- **Fixed cost:** jcodemunch's `tools/list` is 102,820 chars (~26k tok) for
+  89 tools. Claude Code defers MCP tool schemas when tool search is on, so
+  this lands only when deferral is off; jcodemunch's own per-call hint hook
+  cost ~483k tok across the corpus (see the rtk section).

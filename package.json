@@ -20,7 +20,8 @@
     "settle:deps": "tsx scripts/settle-deps-conflict.ts",
     "lint": "tsc --noEmit",
     "lint:md": "markdownlint-cli2 '**/*.md'",
-    "bench:tools": "tsx bench/tool-layer/run.ts"
+    "bench:tools": "tsx bench/tool-layer/run.ts",
+    "bench:jm": "tsx bench/tool-layer/run-jm.ts"
   },
   "keywords": [
     "claude-code",
