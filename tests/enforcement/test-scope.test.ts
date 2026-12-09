@@ -38,6 +38,8 @@ describe('checkTestScope', () => {
     expect(result?.message).toContain('TEST SCOPE');
     expect(result?.message).toContain('resolver.test.ts');
     expect(result?.message).toContain('zero-defect.test.ts');
+    expect(result?.message).not.toContain('reserved for the verify+ phase');
+    expect(result?.message).toContain('end of the task or plan');
   });
 
   it('returns null for unscoped test during verify+ phase', () => {

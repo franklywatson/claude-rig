@@ -3,7 +3,7 @@
 # Agent Loops & the Signal Stack
 
 A design vocabulary for projects that opt into a self-assembling,
-self-maintaining trajectory. Offered during brain+ when fit signals are
+self-maintaining trajectory. Offered during loop-design when fit signals are
 present; never mandated.
 
 ## Primary system vs subordinate loop

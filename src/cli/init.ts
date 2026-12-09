@@ -217,7 +217,7 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
   }
 
   // Copy skill templates
-  const skillDirs = ['brain-plus', 'plan-plus', 'tdd-plus', 'sdd-plus', 'verify-plus', 'review-plus', 'debug-plus', 'verify-harness', 'savings', 'investigate'];
+  const skillDirs = ['loop-design', 'gated-plan', 'brain-plus', 'plan-plus', 'tdd-plus', 'sdd-plus', 'verify-plus', 'review-plus', 'debug-plus', 'verify-harness', 'savings', 'investigate'];
   for (const skillDir of skillDirs) {
     const srcDir = join(TEMPLATES_DIR, 'skills', skillDir);
     if (!existsSync(srcDir)) continue;
@@ -242,8 +242,8 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
   // Copy shared skill references (one source template, installed into each
   // consuming skill's references/ directory)
   const referenceInstalls: Array<{ file: string; skill: string }> = [
-    { file: 'agent-loops.md', skill: 'brain-plus' },
-    { file: 'agent-loops.md', skill: 'plan-plus' },
+    { file: 'agent-loops.md', skill: 'loop-design' },
+    { file: 'agent-loops.md', skill: 'gated-plan' },
   ];
   for (const ref of referenceInstalls) {
     const src = join(TEMPLATES_DIR, 'references', ref.file);
