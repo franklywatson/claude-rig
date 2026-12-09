@@ -7,6 +7,7 @@ import { resolve } from './resolver.js';
 import { scoreJcodemunchValue } from './jcodemunch-value.js';
 import { tryPythonRewrite } from './python-rewrite.js';
 import { isCompoundCommand } from './intent.js';
+import { feedsProgram, makeBinaryOnPath, rewriteNeedsMissingBinary, type BinaryOnPathFn } from './rtk-guard.js';
 import { checkTestScope } from '../enforcement/test-scope.js';
 import { checkBranchDisciplineCommand } from './branch-discipline.js';
 import { checkTypedAgentDispatch } from './typed-agent.js';
@@ -22,6 +23,8 @@ export interface HookOptions {
   statCheck?: (p: string) => { size: number; isFile: boolean };
   /** Injectable exec for branch-discipline git probes (testability). */
   branchExec?: ExecFn;
+  /** Injectable PATH lookup for rewrite targets such as `rtk rg` (testability). */
+  binaryOnPath?: BinaryOnPathFn;
 }
 
 export type RawExecFileFn = (file: string, args: string[], opts: object) => string;
@@ -118,6 +121,7 @@ export function makeDefaultExecRewrite(
 }
 
 const defaultExecRewrite: ExecRewriteFn = makeDefaultExecRewrite();
+const defaultBinaryOnPath: BinaryOnPathFn = makeBinaryOnPath();
 
 /**
  * Try to rewrite a Bash command using `rtk rewrite`.
@@ -129,10 +133,15 @@ export function tryRtkRewrite(
   command: string,
   rtkPath: string,
   execRewrite: ExecRewriteFn = defaultExecRewrite,
+  binaryOnPath: BinaryOnPathFn = defaultBinaryOnPath,
 ): { command: string; autoAllow: boolean } | null {
   // Multi-line commands (heredocs, scripts) are never handed to rtk: a
   // segment-by-segment rewrite cannot be trusted across line boundaries.
   if (/[\r\n]/.test(command)) return null;
+  // Output a program reads (pipe into wc/grep/jq, $(...) capture, redirect to
+  // a file, --porcelain and similar flags) never reaches the context window,
+  // and rtk's filtering (commit caps, "[ok]" summaries) would corrupt it.
+  if (feedsProgram(command)) return null;
   // Single commands: only attempt rewrite for commands rtk is designed to
   // handle. Compound commands go to rtk as-is — rtk rewrites segment by
   // segment and any segment (e.g. after `cd x &&`) may be rewritable.
@@ -144,6 +153,7 @@ export function tryRtkRewrite(
   }
   const rewrite = execRewrite(rtkPath, ['rewrite', command]);
   if (!rewrite || rewrite.command === command) return null;
+  if (rewriteNeedsMissingBinary(rewrite.command, binaryOnPath)) return null;
   return rewrite;
 }
 
@@ -332,7 +342,9 @@ export function handlePreToolUse(
   // segment and its exit code still decides autoAllow. Blocks above already won.
   if (tool === 'Bash' && typeof args.command === 'string') {
     if (env.rtkAvailable && env.rtkPath) {
-      const rewrite = tryRtkRewrite(args.command, env.rtkPath, resolvedOptions.execRewrite);
+      const rewrite = tryRtkRewrite(
+        args.command, env.rtkPath, resolvedOptions.execRewrite, resolvedOptions.binaryOnPath,
+      );
       if (rewrite) {
         // Exact rewrite count, incremented at emission — independent of
         // PostToolUse's rtkCalls (a command-text heuristic that also counts
