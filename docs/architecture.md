@@ -794,11 +794,11 @@ savings, which it overlaps at the rtk boundary.
 **The Headroom integration is deprecated** (removed in the next major
 release). When Headroom is detected, session start prints one stderr line,
 `[DEPRECATED] rig's Headroom integration will be removed in the next major
-release. Headroom keeps working on its own; see README "Token savings: what
-the evidence says".` (a human-facing summary line, not agent context); the
+release. Headroom keeps working on its own; see docs/token-savings.md in the
+rig repo.` (a human-facing summary line, not agent context); the
 headroom `/savings` line adds `integration deprecated`; and its entry is gone
 from `.github/dependency-versions.json` so the watch workflows stop filing
-upgrade issues for it. Every `/savings` line (rtk, jcodemunch, headroom) ends
+upgrade issues for it ([token-savings.md](token-savings.md) has the reasoning). Every `/savings` line (rtk, jcodemunch, headroom) ends
 with `tokens, not billed cost`. The detection code stays until the removal
 release.
 
