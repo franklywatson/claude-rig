@@ -117,7 +117,7 @@ export function handlePostToolUseFailure(
   const changed = refreshChangedFiles(cache, execFn);
   const phase = cache.getCurrentPhase();
   const { diagnostics, context } = filterTestOutput(error, 'failure');
-  const violation = checkZeroDefect(diagnostics.join('\n'), config, changed.length ? changed : undefined, phase);
+  const violation = checkZeroDefect(diagnostics.join('\n'), config, changed, phase, cache.getEditedFiles('test'));
   // A named but unrelated failure may intentionally be silent.
   if (diagnostics.some(isNamedFailureLine)) return violation;
 
@@ -243,8 +243,9 @@ function runPostToolChecks(
         const zeroDefect = checkZeroDefect(
           checked,
           config,
-          changedFiles.length > 0 ? changedFiles : undefined,
+          changedFiles,
           cache.getCurrentPhase(),
+          cache.getEditedFiles('test'),
         );
         if (zeroDefect) violations.push(zeroDefect);
       }

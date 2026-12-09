@@ -265,7 +265,7 @@ rules:
     evidence_only: block
   zero_defect:
     tolerance: strict
-    unrelated_errors: block      # silent|advise|block — how to handle pre-existing failures
+    unrelated_errors: advise     # silent|advise|block — how to handle pre-existing failures
   tool_routing:
     native_read: advise        # advise jcodemunch for Read on code files
     native_grep: advise        # advise jcodemunch for Grep

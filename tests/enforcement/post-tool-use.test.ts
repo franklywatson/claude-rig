@@ -171,7 +171,9 @@ describe('standalone test result metadata', () => {
 
   it.each(launchers)('keeps the named diagnostic from a failed %s', command => {
     const output = [metadata, '× red.test.ts > handles error TS2322', '\x1b[31mFAIL\x1b[0m tests/red.test.ts'].join('\n');
-    const violation = failed(command, output);
+    const strict = structuredClone(DEFAULT_CONFIG);
+    strict.rules.zero_defect!.unrelated_errors = 'block';
+    const violation = failed(command, output, new SessionCache(), strict);
     expect(violation?.level).toBe('block');
     expect(violation?.message).toContain('1 failure(s) found:\n  FAIL tests/red.test.ts');
     expect(violation?.message).not.toContain('TS2322');
@@ -193,7 +195,8 @@ describe('standalone test result metadata', () => {
   });
 
   it('preserves the existing success checks for output filters and other tools', () => {
-    expect(succeeded('npx vitest run | grep FAIL', 'FAIL tests/red.test.ts')?.level).toBe('block');
+    // Unchanged file: reported as pre-existing, advisory under the default unrelated_errors.
+    expect(succeeded('npx vitest run | grep FAIL', 'FAIL tests/red.test.ts')?.level).toBe('advise');
     expect(succeeded('cargo test', 'test result: ok. 1 passed; 0 failed; 0 ignored')).toBeNull();
     expect(succeeded('npm test', 'TAP version 13\n# FAIL src/fixture.ts\nok 1 - green\n# fail 0')).toBeNull();
     expect(succeeded('npx vitest run', '\x1b[31mFAIL\x1b[0m src/printed.ts\nTests: 1 passed')).toBeNull();
@@ -239,6 +242,8 @@ describe('handlePostToolUseFailure', () => {
       expect(message).toContain(line.slice(0, 299) + '…');
       expect(message.length).toBeLessThan(1000);
     }
+    expectClipped('[ADVISE] PRE-EXISTING');
+    config.rules.zero_defect!.unrelated_errors = 'block';
     expectClipped('[BLOCK] ZERO-DEFECT');
     cache.setChangedFiles([name]);
     expectClipped('[BLOCK] REGRESSION');
@@ -247,6 +252,12 @@ describe('handlePostToolUseFailure', () => {
     expectClipped('[ADVISE] PRE-EXISTING');
     config.rules.zero_defect!.unrelated_errors = 'silent';
     expect(check()).toBeNull();
+    // A test the session wrote itself is reported as RED, never blocked
+    config.rules.zero_defect!.unrelated_errors = 'block';
+    cache.setChangedFiles([name]);
+    cache.addEditedFile(`/repo/${name}`, 'test');
+    expectClipped('[ADVISE] FAILING TEST(S) WRITTEN OR EDITED THIS SESSION');
+    expect(check()?.level).toBe('advise');
   });
 });
 
@@ -297,7 +308,7 @@ describe('handlePostToolUse', () => {
     const testOutput = 'FAIL tests/a.test.ts\nTests: 1 failed';
     const result = handlePostToolUse('Bash', { command: 'npx vitest run', output: testOutput }, tracker, cache, config);
     expect(result).not.toBeNull();
-    expect(result?.message).toContain('ZERO-DEFECT');
+    expect(result?.message).toContain('FAIL tests/a.test.ts');
   });
 
   describe('zero-defect output extraction from the real hook payload (tool_response)', () => {
@@ -318,7 +329,7 @@ describe('handlePostToolUse', () => {
         failingOutput,
       );
       expect(result).not.toBeNull();
-      expect(result?.message).toContain('ZERO-DEFECT');
+      expect(result?.message).toContain('FAIL tests/a.test.ts');
     });
 
     it('fires when output arrives as tool_response { stdout }', () => {
@@ -332,7 +343,7 @@ describe('handlePostToolUse', () => {
         { stdout: failingOutput },
       );
       expect(result).not.toBeNull();
-      expect(result?.message).toContain('ZERO-DEFECT');
+      expect(result?.message).toContain('FAIL tests/a.test.ts');
     });
 
     it('joins stdout and stderr when both present (failures often land on stderr)', () => {
@@ -346,7 +357,7 @@ describe('handlePostToolUse', () => {
         { stdout: 'RUN v3.0.0', stderr: 'FAIL tests/a.test.ts\nTests: 1 failed' },
       );
       expect(result).not.toBeNull();
-      expect(result?.message).toContain('ZERO-DEFECT');
+      expect(result?.message).toContain('FAIL tests/a.test.ts');
     });
 
     it('prefers tool_response over the legacy tool_input.output when both present', () => {
@@ -360,7 +371,7 @@ describe('handlePostToolUse', () => {
         failingOutput,
       );
       expect(result).not.toBeNull();
-      expect(result?.message).toContain('ZERO-DEFECT');
+      expect(result?.message).toContain('FAIL tests/a.test.ts');
     });
 
     it('passes cleanly when tool_response shows a passing run', () => {

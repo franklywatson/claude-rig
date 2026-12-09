@@ -401,6 +401,18 @@ reports it as an advisory, and with plain superpowers the phase stays `tdd+`
 cache (`cache.getCurrentPhase()`); callers that pass no phase keep the strict
 behavior unchanged.
 
+Two more rules keep ordinary work from blocking, in any phase. A failure in a
+test file the session itself wrote or edited (`cache.getEditedFiles('test')`)
+is the RED step of a new test, so it is reported in its own advisory
+(`FAILING TEST(S) WRITTEN OR EDITED THIS SESSION`) and never makes the result
+block-level. And `unrelated_errors` defaults to `advise`: a failure in a file
+the working tree has not changed, including every failure when nothing is
+changed, is reported as pre-existing. A PostToolUse block cannot undo the run,
+so it is reserved for the case that is a real regression: a test the session
+did not touch failing after its source changed. Projects that set
+`unrelated_errors: block` (earlier `rig init` releases wrote it into
+`.harness.yaml`) keep blocking on pre-existing failures until they change it.
+
 **Files:** `src/enforcement/file-tracker.ts`, `src/enforcement/stale-test.ts`, `src/enforcement/test-scope.ts`, `src/enforcement/constitutional.ts`, `src/enforcement/zero-defect.ts`, `src/enforcement/post-tool-use.ts`
 
 ---

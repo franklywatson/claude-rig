@@ -209,7 +209,7 @@ rules:
     full_accounting: advise
   zero_defect:
     tolerance: strict
-    unrelated_errors: block      # silent|advise|block — how to handle pre-existing failures
+    unrelated_errors: advise     # silent|advise|block — how to handle pre-existing failures
   workflow:
     branch_discipline: advise    # block | advise | silent — git commit/push on a protected branch
     protected_branches: [master, main]
@@ -266,7 +266,9 @@ After each tool use, the post-tool-use hook runs three checks:
 2. **Constitutional** -- Are there mocks in stack/E2E test files? (mocks are appropriate in unit tests; configurable — set `no_mocks: silent` to disable)
 3. **Zero defect** -- Do the test results show failures? (phase-aware: during `tdd+`/`sdd+` a failing run is the expected RED step, so a block is downgraded to advisory;
    the block applies only outside those phases, e.g. the deprecated `verify+`;
-   `sdd+`'s wrap-up requires a green suite by the skill's own rule, and in a plain-superpowers session where the phase stays `tdd+` it stays advisory)
+   `sdd+`'s wrap-up requires a green suite by the skill's own rule, and in a plain-superpowers session where the phase stays `tdd+` it stays advisory.
+   In any phase, a failure in a test file the session wrote or edited is a RED test and only advises, and failures in files you have not changed are
+   pre-existing and advise under the default `unrelated_errors: advise`; what blocks is a test you did not touch failing after you changed its source)
 
 Each check returns a violation message or null. Advise-level violations are
 emitted as agent-visible `additionalContext` (the agent sees them next to the
