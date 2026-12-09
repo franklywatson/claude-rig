@@ -236,7 +236,16 @@ function runPostToolChecks(
 const SCOPED_PHASES = ['tdd+', 'sdd+'];
 
 /** Skill-name → skill-chain phase. Keys cover the installed skill directory
- * names plus the bare phase aliases. `investigate` is an alias for debug+.
+ * names, the bare phase aliases, and superpowers' scoped-execution skills.
+ * `investigate` is an alias for debug+.
+ *
+ * Only skills that scope test execution are mapped from superpowers
+ * (test-driven-development, executing-plans -> tdd+; subagent-driven-development
+ * -> sdd+). The phase is last-write-wins and superpowers hands off between
+ * skills (brainstorming -> writing-plans -> ...), so mapping the hand-off skills
+ * (brainstorming, writing-plans, verification, review, debugging) would clobber
+ * the phase mid-flow and reset the edited-file history. Existing entries are
+ * permanent: old names keep working.
  * Must stay in sync with PHASE_ORDER in src/skills/phase-tracker.ts — every
  * chain phase needs a reachable skill name here (enforced by a sync test). */
 export const SKILL_PHASE_MAP: Record<string, string> = {
@@ -255,6 +264,11 @@ export const SKILL_PHASE_MAP: Record<string, string> = {
   'verify+': 'verify+',
   'review+': 'review+',
   'debug+': 'debug+',
+  'test-driven-development': 'tdd+',
+  'executing-plans': 'tdd+',
+  'subagent-driven-development': 'sdd+',
+  'loop-design': 'brain+',
+  'gated-plan': 'plan+',
 };
 
 /** Map a Skill tool invocation's skill name to a chain phase, stripping any

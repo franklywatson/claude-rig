@@ -1033,3 +1033,62 @@ describe('isShellQuotablePath', () => {
     expect(isShellQuotablePath('C:\\ext\\\\proj', 'win32')).toBe(true);
   });
 });
+
+describe('superpowers scoped-execution skill mapping', () => {
+  const run = (cache: SessionCache, skill: string) =>
+    handlePostToolUse('Skill', { skill }, new FileTracker(), cache, DEFAULT_CONFIG);
+
+  it.each([
+    ['superpowers:test-driven-development', 'tdd+'],
+    ['test-driven-development', 'tdd+'],
+    ['superpowers:executing-plans', 'tdd+'],
+    ['superpowers:subagent-driven-development', 'sdd+'],
+    ['loop-design', 'brain+'],
+    ['gated-plan', 'plan+'],
+    ['tdd-plus', 'tdd+'],
+    ['brain+', 'brain+'],
+    ['investigate', 'debug+'],
+  ])('maps %s to %s', (skill, phase) => {
+    const cache = new SessionCache();
+    run(cache, skill);
+    expect(cache.getCurrentPhase()).toBe(phase);
+  });
+
+  it.each([
+    'superpowers:brainstorming',
+    'superpowers:writing-plans',
+    'superpowers:verification-before-completion',
+    'superpowers:requesting-code-review',
+    'superpowers:systematic-debugging',
+  ])('leaves the phase alone for %s', skill => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    run(cache, skill);
+    expect(cache.getCurrentPhase()).toBe('tdd+');
+  });
+
+  const failingRun = (cache: SessionCache) =>
+    handlePostToolUseFailure('Bash', { command: 'npx vitest run' }, 'FAIL tests/x.test.ts\n1 failed', cache, DEFAULT_CONFIG);
+
+  it('TDD then verification then failing vitest run is advise, not block', () => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    run(cache, 'superpowers:verification-before-completion');
+    expect(failingRun(cache)?.level).toBe('advise');
+  });
+
+  it('full loop: superpowers TDD then failing vitest run is advise', () => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    expect(failingRun(cache)?.level).toBe('advise');
+  });
+
+  it('TDD, edit, debugging, TDD keeps the edited-file history', () => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    cache.addEditedFile('src/a.ts', 'source');
+    run(cache, 'superpowers:systematic-debugging');
+    run(cache, 'superpowers:test-driven-development');
+    expect(cache.getEditedFiles('source')).toContain('src/a.ts');
+  });
+});
