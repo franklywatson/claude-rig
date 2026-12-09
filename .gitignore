@@ -22,5 +22,8 @@ coverage/
 graphify-out/
 # --- end rig-managed ---
 
+# tool-layer bench output: commands and paths from private transcripts
+bench/tool-layer/results/
+
 # OS noise
 .DS_Store
