@@ -709,7 +709,17 @@ default config.
 `initCommand()` generates hooks, skills, agents, and config from templates via
 `renderTemplate()` (`{{VAR}}` substitution). Registers hooks in
 `.claude/settings.json` via `updateSettingsJson()` (idempotent, preserves
-existing settings).
+existing settings). An existing settings file is read and validated (valid JSON,
+object at the top level) before anything is written; otherwise `RigSettingsError`
+aborts init with a one-line message and no files changed. Rig recognises its own
+earlier registrations by the exact generated command forms (bare or
+`PATH="<dir>:$PATH"`-prefixed npx launcher plus the current or earlier flat script
+path), so a project's own hook that merely shares a file name is left alone. The
+resolved npx path is single-quoted when it holds characters beyond plain path
+characters (a space, for example), and an earlier unquoted spelling is upgraded in
+place. The legacy `.claude/hooks/<name>.ts` cleanup removes only files carrying
+the `@rig-generated` watermark or the earlier generated header; other files are
+kept and named in the init output.
 
 ---
 

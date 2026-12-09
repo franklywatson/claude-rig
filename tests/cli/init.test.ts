@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { initCommand, hookImportBase, commentSafe, RigInstallPathError } from '../../src/cli/init.js';
+import { initCommand, hookImportBase, commentSafe, RigInstallPathError, RigSettingsError } from '../../src/cli/init.js';
 import type { ExecFn } from '../../src/session/environment.js';
 
 describe('commentSafe', () => {
@@ -614,6 +614,26 @@ describe('initCommand', () => {
         for (const command of allCommands(hooks)) expect(command).toContain(`'${npx}' tsx`);
       }
     });
+  });
+
+  describe('invalid .claude/settings.json (#280)', () => {
+    const exec: ExecFn = () => '';
+    it.each([['invalid JSON', '{ "hooks": {},\n}'], ['an array', '[]'], ['null', 'null'], ['empty file', '']])(
+      'rejects %s before writing anything', async (_label, content) => {
+        mkdirSync(join(tempDir, '.claude'), { recursive: true });
+        const settingsPath = join(tempDir, '.claude', 'settings.json');
+        writeFileSync(settingsPath, content);
+
+        const err = await initCommand(tempDir, { force: false, exec }).then(() => null, (e: unknown) => e);
+
+        expect(err).toBeInstanceOf(RigSettingsError);
+        expect((err as Error).message).toContain(settingsPath);
+        expect((err as Error).message).toMatch(/nothing was changed/i);
+        expect((err as Error).message).not.toContain('\n');
+        expect(readFileSync(settingsPath, 'utf8')).toBe(content);
+        expect(readdirSync(join(tempDir, '.claude'))).toEqual(['settings.json']);
+        expect(readdirSync(tempDir).sort()).toEqual(['.claude']);
+      });
   });
 
   describe('legacy .claude/hooks/ cleanup', () => {

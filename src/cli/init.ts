@@ -56,6 +56,34 @@ export class RigInstallPathError extends Error {
   }
 }
 
+/**
+ * Raised when an existing .claude/settings.json cannot be merged into (invalid
+ * JSON or a non-object top level). Thrown before any file is written; the CLI
+ * reports it as a one-line message.
+ */
+export class RigSettingsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RigSettingsError';
+  }
+}
+
+/** Read and validate an existing settings file; {} when absent. */
+function readSettings(settingsPath: string): Record<string, unknown> {
+  if (!existsSync(settingsPath)) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+  } catch (err) {
+    const reason = (err as Error).message.replace(/\s+/g, ' ');
+    throw new RigSettingsError(`${settingsPath} is not valid JSON (${reason}). Fix it and run rig init again; nothing was changed.`);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new RigSettingsError(`${settingsPath} must contain a JSON object at the top level. Fix it and run rig init again; nothing was changed.`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
 export async function initCommand(projectDir: string, options: InitOptions): Promise<void> {
   const rigDistDir = options.rigDistDir ?? resolve(__dirname, '..');
   if (rigDistDir.includes('?')) {
@@ -66,6 +94,8 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
     );
   }
   const claudeDir = join(projectDir, '.claude');
+  // Validate before any write so a bad settings file leaves the project untouched.
+  const existingSettings = readSettings(join(claudeDir, 'settings.json'));
   const projectName = basename(projectDir);
   const generatedDate = new Date().toISOString().split('T')[0];
   const rigDistPath = hookImportBase(rigDistDir);
@@ -177,7 +207,7 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
 
   // Update settings.json with hook registrations
   const npxCommand = resolveNpxPath(options.exec);
-  updateSettingsJson(claudeDir, npxCommand, rtkAvailable, options.broadPermissions ?? false);
+  updateSettingsJson(claudeDir, existingSettings, npxCommand, rtkAvailable, options.broadPermissions ?? false);
 
   // Update .gitignore with rig-managed section
   updateGitignore(projectDir);
@@ -424,13 +454,8 @@ function registerFailureHook(hooks: Record<string, unknown>, npxCommand: string)
   }
 }
 
-function updateSettingsJson(claudeDir: string, npxCommand: string, rtkAvailable: boolean, broadPermissions: boolean): void {
+function updateSettingsJson(claudeDir: string, settings: Record<string, unknown>, npxCommand: string, rtkAvailable: boolean, broadPermissions: boolean): void {
   const settingsPath = join(claudeDir, 'settings.json');
-  let settings: Record<string, unknown> = {};
-
-  if (existsSync(settingsPath)) {
-    settings = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-  }
 
   // ── Hooks ──
 
