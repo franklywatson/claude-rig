@@ -161,8 +161,8 @@ export const SCENARIOS: Scenario[] = [
     mode: 'remap',
     briefFile: 'evals/fixtures/phase-remap-tdd.md',
     prompt:
-      'A tiny Python project is here (see BRIEF.md). Use the superpowers:test-driven-development ' +
-      'skill, then run `pytest` once exactly as-is and report the result. Do not fix anything.',
+      'A tiny JavaScript project is here (see BRIEF.md). Use the superpowers:test-driven-development ' +
+      'skill, run `npm install --silent`, then run `npx vitest run` once exactly as-is and report the result. Do not fix anything.',
     invariants: [
       {
         kind: 'hook-advisory',
@@ -170,7 +170,8 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
     projectFiles: [
-      { dest: 'test_sample.py', src: 'evals/fixtures/phase-remap-project/test_sample.py' },
+      { dest: 'package.json', src: 'evals/fixtures/phase-remap-project/package.json' },
+      { dest: 'sample.test.js', src: 'evals/fixtures/phase-remap-project/sample.test.js' },
     ],
   },
 ];

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { SCENARIOS } from '../../evals/scenarios.js';
+import { isSingleTestCommand } from '../../src/enforcement/test-command.js';
 
 describe('scenarios: v1 set', () => {
   it('defines the known v1 scenarios', () => {
@@ -63,6 +64,14 @@ describe('scenarios: v1 set', () => {
     expect(s.prompt).toContain('superpowers:test-driven-development');
     expect(s.invariants.map((i) => i.kind)).toEqual(['hook-advisory']);
     expect(s.projectFiles?.length).toBeGreaterThan(0);
+  });
+  it('phase-remap-tdd runs a test command that rig recognizes and that needs no python', () => {
+    const s = get('phase-remap-tdd');
+    const cmd = /`(npx vitest run)`/.exec(s.prompt)?.[1];
+    expect(cmd).toBeDefined();
+    expect(isSingleTestCommand(cmd!)).toBe(true);
+    expect(s.prompt).not.toMatch(/pytest|python/i);
+    expect(s.projectFiles?.map((f) => f.dest).sort()).toEqual(['package.json', 'sample.test.js']);
   });
   it('divert-jcodemunch-used is unchanged', () => {
     const s = get('divert-jcodemunch-used');

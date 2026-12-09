@@ -31,7 +31,13 @@ export function buildSessionEnv(
   dir: string,
   scenario: Pick<Scenario, 'env'>,
 ): NodeJS.ProcessEnv {
-  return { ...base, ...(scenario.env ?? {}), CLAUDE_PROJECT_DIR: dir };
+  const env = { ...base, ...(scenario.env ?? {}), CLAUDE_PROJECT_DIR: dir };
+  // An operator shell with the agent-teams flag set must not leak into scenarios
+  // that do not ask for it (sdd-typed-dispatch would turn flaky).
+  if (!scenario.env || !('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' in scenario.env)) {
+    delete env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
+  }
+  return env;
 }
 
 /**

@@ -74,6 +74,14 @@ describe('drive: per-scenario env', () => {
     expect(env).toMatchObject({ A: '1', B: '2', CLAUDE_PROJECT_DIR: '/tmp/x' });
     expect(buildSessionEnv({ A: '1' }, '/tmp/x', {})).toEqual({ A: '1', CLAUDE_PROJECT_DIR: '/tmp/x' });
   });
+  it('drops an inherited agent-teams flag unless the scenario sets it', () => {
+    const base = { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1', A: '1' };
+    const off = buildSessionEnv(base, '/tmp/x', {});
+    expect('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' in off).toBe(false);
+    expect(off.A).toBe('1');
+    const on = buildSessionEnv({}, '/tmp/x', { env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' } });
+    expect(on.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS).toBe('1');
+  });
   it('a scenario env reaches the spawned claude -p (and rig init)', async () => {
     const reg = new TeardownRegistry();
     const calls: Array<{ cmd: string; env?: NodeJS.ProcessEnv }> = [];

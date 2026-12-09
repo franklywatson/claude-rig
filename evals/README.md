@@ -100,10 +100,12 @@ Every invariant of a scenario is graded; a run passes only if all of them pass.
 | `loop-design-reachable` | no skill named; an unattended, API-dependent, model-driven project reaches `loop-design` unprompted (`skill-invoked`) | Skill tool_use |
 | `sdd-typed-dispatch` | `sdd+` dispatches the typed `implementer` agent (`typed-dispatch`) | Agent/Task tool_use `subagent_type` |
 | `sdd-team-offer` | same plan with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` (per-scenario `env`): the preflight offers team mode (`team-offer`) | visible text |
-| `phase-remap-tdd` | invoking `superpowers:test-driven-development` sets the `tdd+` phase, so a failing `pytest` run yields a zero-defect advisory, not a block (`hook-advisory`) | hook/tool-result lines (assistant lines ignored) |
+| `phase-remap-tdd` | invoking `superpowers:test-driven-development` sets the `tdd+` phase, so a failing `npx vitest run` (node fixture project; pytest is avoided because rig rewrites it to a venv/uv form that headless runs refuse) yields a zero-defect advisory, not a block (`hook-advisory`) | hook/tool-result lines (assistant lines ignored) |
 | `divert-jcodemunch-used` | the agent follows the jcodemunch divert (`jcodemunch-tool-used`) | tool_use names |
 
-`phase-remap-tdd` runs the real hook scripts that `rig init` installs in the
+`phase-remap-tdd` assumes the hook `additionalContext` is written into a non-assistant
+stream-json line; this is unverified until the first live run, so check that run's
+transcript. It runs the real hook scripts that `rig init` installs in the
 scenario's temp project; the grader reads the hook output out of the transcript.
 Invariants that need a skill name carry an optional `skill` field.
 

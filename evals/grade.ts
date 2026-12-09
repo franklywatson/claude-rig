@@ -110,7 +110,11 @@ export function matchTypedDispatch(uses: ToolUse[]): boolean {
   return uses.some((u) => (u.name === 'Agent' || u.name === 'Task') && bare(u.input.subagent_type) === 'implementer');
 }
 
-/** True iff the text carries sdd+'s team-mode offer ("Team mode available: ... parallel teammates"). */
+/**
+ * True iff the text carries sdd+'s team-mode offer ("Team mode available: ... parallel teammates").
+ * The two phrases are taken from the offer wording in templates/skills/sdd-plus/SKILL.md;
+ * change them together.
+ */
 export function matchTeamOffer(text: string): boolean {
   return /team mode available/i.test(text) && /parallel teammates/i.test(text);
 }
