@@ -38,6 +38,9 @@ export function checkTypedAgentDispatch(
   const subagentType = typeof args.subagent_type === 'string' ? args.subagent_type : undefined;
   if (subagentType && !UNTYPED.has(subagentType)) return null; // a typed dispatch — allowed
 
+  // At advise level, repeat dispatches are suppressed on the shared re-advise cycle; block never is.
+  if (level === 'advise' && !cache.shouldAdvise('typed_agent')) return null;
+
   const typed = phase === 'review+' ? 'spec-reviewer or code-reviewer' : 'implementer';
   return {
     level,

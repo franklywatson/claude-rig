@@ -73,4 +73,18 @@ describe('checkTypedAgentDispatch', () => {
     const r = checkTypedAgentDispatch('Bash', { command: 'echo hi' }, cfg('advise'), cache);
     expect(r).toBeNull();
   });
+
+  it('advises once then suppresses repeated general-purpose dispatches at advise level', () => {
+    cache.setPhase('sdd+');
+    const args = { subagent_type: 'general-purpose', prompt: 'x' };
+    expect(checkTypedAgentDispatch('Agent', args, cfg('advise'), cache)).not.toBeNull();
+    expect(checkTypedAgentDispatch('Agent', args, cfg('advise'), cache)).toBeNull();
+  });
+
+  it('blocks every general-purpose dispatch at block level', () => {
+    cache.setPhase('sdd+');
+    const args = { subagent_type: 'general-purpose', prompt: 'x' };
+    expect(checkTypedAgentDispatch('Agent', args, cfg('block'), cache)!.level).toBe('block');
+    expect(checkTypedAgentDispatch('Agent', args, cfg('block'), cache)!.level).toBe('block');
+  });
 });
