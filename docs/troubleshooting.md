@@ -119,6 +119,18 @@ invocation, no restart needed. To see each config layer as it loads, run any
 hook with `RIG_DEBUG=1`; skipped layers (absent, unreadable, or not a rules
 document) are named on stderr.
 
+## rig init stops with "is not valid JSON" or "must contain a JSON object"
+
+### Cause
+
+`.claude/settings.json` could not be merged into: a syntax error (a trailing
+comma is the usual one) or a top level that is not an object (`[]`, `null`, an
+empty file). Rig checks this before writing anything, so the project is unchanged.
+
+### Fix
+
+Correct the file named in the message and run `rig init` again.
+
 ## Permission prompts for Python commands
 
 ### Symptom
