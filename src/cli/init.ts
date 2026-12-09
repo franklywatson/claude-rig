@@ -338,9 +338,43 @@ function matcherReaches(matcher: unknown, tool: string): boolean {
   }
 }
 
-// Earlier installs may use bare npx or a literal npx path from another machine.
-const EARLIER_RIG_FAILURE_COMMAND =
-  /^(?:npx|PATH="(\/[^"$`\\\n*?[{]*):\$PATH" \1\/npx) tsx "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/scripts\/post-tool-use\.ts"$/;
+// Characters that make an unquoted launcher path ambiguous to the shell.
+const UNQUOTED_UNSAFE = /[$`\\\n*?[{"]/;
+
+/**
+ * True when `launcher` is a form rig itself generated: bare `npx`, or
+ * `PATH="<dir>:$PATH" <dir>/npx` (the exe unquoted as earlier versions wrote it,
+ * or single-quoted). A launcher naming a different npx than its PATH dir is
+ * someone else's.
+ */
+function isRigLauncher(launcher: string): boolean {
+  if (launcher === 'npx') return true;
+  const m = /^PATH="(.*):\$PATH" (.+)$/s.exec(launcher);
+  if (!m) return false;
+  const dir = m[1].replace(/\\([\\"$`])/g, '$1');
+  const exe = m[2];
+  if (exe.startsWith("'")) {
+    const q = /^'((?:[^']|'\\'')*)'$/.exec(exe);
+    return !!q && q[1].replace(/'\\''/g, "'") === `${dir}/npx`;
+  }
+  return !UNQUOTED_UNSAFE.test(m[1]) && !UNQUOTED_UNSAFE.test(exe) && exe === `${dir}/npx`;
+}
+
+/** Exact generated command forms: rig launcher + `tsx` + one of the known script spellings. */
+function isRigHookCommand(command: string, scriptArgs: string[]): boolean {
+  const at = command.lastIndexOf(' tsx ');
+  if (at < 0) return false;
+  return scriptArgs.includes(command.slice(at + 5)) && isRigLauncher(command.slice(0, at));
+}
+
+function currentScriptArg(script: string): string {
+  return `"\${CLAUDE_PROJECT_DIR}/.claude/hooks/scripts/${script}"`;
+}
+
+// Current script spelling plus the earlier flat, project-relative forms.
+function knownScriptArgs(script: string): string[] {
+  return [currentScriptArg(script), `.claude/hooks/scripts/${script}`, `.claude/hooks/${script}`];
+}
 
 function registerFailureHook(hooks: Record<string, unknown>, npxCommand: string): void {
   const command = `${npxCommand} "\${CLAUDE_PROJECT_DIR}/.claude/hooks/scripts/post-tool-use.ts"`;
@@ -349,7 +383,7 @@ function registerFailureHook(hooks: Record<string, unknown>, npxCommand: string)
 
   const isRigHook = (hook: Record<string, unknown> | null) =>
     hook?.type === 'command' && typeof hook.command === 'string' &&
-    (hook.command === command || EARLIER_RIG_FAILURE_COMMAND.test(hook.command));
+    (hook.command === command || isRigHookCommand(hook.command, [currentScriptArg('post-tool-use.ts')]));
   const installed = groups.filter(group => Array.isArray(group?.hooks) &&
     matcherReaches(group.matcher, 'Bash') && group.hooks.some(isRigHook));
   if (!installed.length) {
@@ -409,44 +443,31 @@ function updateSettingsJson(claudeDir: string, npxCommand: string, rtkAvailable:
     const entries = hooks[event] as Array<Record<string, unknown>>;
     // Quote the path so a CLAUDE_PROJECT_DIR containing spaces (e.g.
     // "/Users/.../Jerome Onboarding") doesn't split into multiple args.
-    const hookScriptPath = `"\${CLAUDE_PROJECT_DIR}/.claude/hooks/scripts/${script}"`;
-    const command = `${npxCommand} ${hookScriptPath}`;
+    const command = `${npxCommand} ${currentScriptArg(script)}`;
+    const scriptArgs = knownScriptArgs(script);
+    const isRigCommand = (value: unknown): boolean =>
+      typeof value === 'string' && (value === command || isRigHookCommand(value, scriptArgs));
 
-    // Remove old-format entries (flat matcher+command without nested hooks array)
+    // Remove rig's own old-format entries (flat matcher+command without a nested
+    // hooks array). Other flat entries are the project's own and stay.
     let i = entries.length;
     while (i--) {
       const e = entries[i];
-      if (
-        typeof e === 'object' &&
-        e !== null &&
-        'command' in e &&
-        typeof e.command === 'string' &&
-        e.command.includes(script) &&
-        !('hooks' in e)
-      ) {
+      if (typeof e === 'object' && e !== null && !('hooks' in e) && isRigCommand(e.command)) {
         entries.splice(i, 1);
       }
     }
 
-    // Find existing new-format entry and update command, or add new
+    // Refresh rig's command in place wherever a nested entry already carries it
     let updated = false;
     for (const entry of entries) {
-      if (
-        typeof entry === 'object' &&
-        entry !== null &&
-        'hooks' in entry &&
-        Array.isArray((entry as Record<string, unknown>).hooks)
-      ) {
-        const hookEntries = (entry as Record<string, unknown>).hooks as Array<Record<string, string>>;
-        for (const h of hookEntries) {
-          if (typeof h === 'object' && h.command?.includes(script)) {
-            h.command = command;
-            updated = true;
-            break;
-          }
+      if (typeof entry !== 'object' || entry === null || !Array.isArray(entry.hooks)) continue;
+      for (const h of entry.hooks as Array<Record<string, unknown>>) {
+        if (typeof h === 'object' && h !== null && h.type === 'command' && isRigCommand(h.command)) {
+          h.command = command;
+          updated = true;
         }
       }
-      if (updated) break;
     }
     if (!updated) {
       entries.push({

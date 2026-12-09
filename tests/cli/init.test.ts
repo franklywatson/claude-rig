@@ -528,6 +528,45 @@ describe('initCommand', () => {
     expect(content).toMatch(/catch.*\n.*process\.exit\(0\)/s);
   });
 
+  describe('hook registration recognition (#276)', () => {
+    const exec: ExecFn = () => '';
+    const D = '$' + '{CLAUDE_PROJECT_DIR}';
+    const scriptArg = (s: string) => `"${D}/.claude/hooks/scripts/${s}"`;
+    const rigCmd = (s: string) => `npx tsx ${scriptArg(s)}`;
+    const read = () => JSON.parse(readFileSync(join(tempDir, '.claude/settings.json'), 'utf8')).hooks;
+    const seed = (hooks: unknown) => {
+      mkdirSync(join(tempDir, '.claude'), { recursive: true });
+      writeFileSync(join(tempDir, '.claude/settings.json'), JSON.stringify({ hooks }));
+    };
+
+    it('keeps a same-basename team hook in another directory and still adds rig', async () => {
+      const team = { matcher: 'Edit', hooks: [{ type: 'command', command: 'npx tsx ./team/post-tool-use.ts' }] };
+      const flatTeam = { matcher: 'Edit', command: 'node ./team/pre-tool-use.ts' };
+      seed({ PostToolUse: [team], PreToolUse: [flatTeam], SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: 'sh ./team/session-start.ts' }] }] });
+      for (let i = 0; i < 2; i++) {
+        await initCommand(tempDir, { force: false, exec });
+        const hooks = read();
+        expect(hooks.PostToolUse).toEqual([team, { matcher: '', hooks: [{ type: 'command', command: rigCmd('post-tool-use.ts') }] }]);
+        expect(hooks.PreToolUse).toEqual([flatTeam, { matcher: '', hooks: [{ type: 'command', command: rigCmd('pre-tool-use.ts') }] }]);
+        expect(hooks.SessionStart).toHaveLength(2);
+      }
+    });
+
+    it('migrates earlier rig launcher forms in place', async () => {
+      const old = (s: string) => `PATH="/old/node/bin:$PATH" /old/node/bin/npx tsx ${scriptArg(s)}`;
+      seed({
+        PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: old('pre-tool-use.ts') }] }],
+        PostToolUse: [{ matcher: '', command: 'npx tsx .claude/hooks/scripts/post-tool-use.ts' }],
+        SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: old('session-start.ts') }] }],
+      });
+      await initCommand(tempDir, { force: false, exec });
+      const hooks = read();
+      for (const [event, s] of [['PreToolUse', 'pre-tool-use.ts'], ['PostToolUse', 'post-tool-use.ts'], ['SessionStart', 'session-start.ts']]) {
+        expect(hooks[event], event).toEqual([{ matcher: '', hooks: [{ type: 'command', command: rigCmd(s) }] }]);
+      }
+    });
+  });
+
   describe('legacy .claude/hooks/ cleanup', () => {
     const quickExec: ExecFn = () => '';
     const earlierHeader = (name: string) =>
