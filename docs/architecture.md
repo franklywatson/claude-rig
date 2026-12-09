@@ -444,8 +444,8 @@ worktree-isolated `implementer` teammates implement unblocked tasks on
 `<plan-branch>-task-N` branches while the session acts as lead — running the
 two-stage spec/code review on each completed branch and merging approved
 branches into the plan branch in dependency order, re-running the suite after
-each merge. The independence contract that gates this is authored in `gated-plan` (`plan+` before the rename)
-(every task's `**Files:**` list exhaustive; `Depends on:` markers for
+each merge. The independence contract that gates this is authored in `gated-plan` (`plan+` before the
+rename) (every task's `**Files:**` list exhaustive; `Depends on:` markers for
 order-only coupling). Absent the flag, at `never`, when declined, or with no
 independent pair, `sdd+` uses the sequential dispatch unchanged — the team path
 is strictly additive (the full parallelism model and worktree hook-coverage
@@ -510,7 +510,8 @@ the hook layer and the prompt layer overlap rather than depend on each other.
 - **Offer.** `sdd+`'s Phase A preflight derives task independence from the
   plan's contract — a task pair is independent when their `**Files:**` lists
   are disjoint and neither carries a `Depends on:` marker (the contract is
-  authored in `gated-plan`; superpowers 7.0.2 plans already carry exhaustive `**Files:**` lists, so `Depends on:` is the part only rig adds). With two
+  authored in `gated-plan`; superpowers 7.0.2 plans already carry exhaustive
+  `**Files:**` lists, so `Depends on:` is the part only rig adds). With two
   or more pairwise-independent tasks and `team_execution` not `never`: at
   `offer` rig asks once, at `auto` it proceeds silently.
 - **Execute (Phase B-team).** A team named for the plan carries a shared task
@@ -827,10 +828,11 @@ and the jcodemunch divert. Release N adds `loop-design-reachable` (a fitting
 brief, a prompt that names no skill; asserts `loop-design` is invoked through its
 description or the post-brainstorming pointer — the only measure of whether the
 kept skills get used at all), `sdd-typed-dispatch` (a three-task gated plan with
-two independent tasks; asserts an `implementer` dispatch, and with the
-agent-teams flag set the team-mode offer) and `phase-remap-tdd` (invoking
-`superpowers:test-driven-development` then running a failing test yields an
-advisory, not a block, in the live hook path).
+two independent tasks; asserts only the typed `implementer` dispatch),
+`sdd-team-offer` (the same plan with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`;
+asserts the preflight offers team mode) and `phase-remap-tdd` (invoking
+`superpowers:test-driven-development` then running a failing test in a small
+vitest fixture project yields an advisory, not a block, in the live hook path).
 
 **Deferred (operator-gated):** a nightly, non-gating CI lane with an
 `ANTHROPIC_API_KEY` secret is specified in `evals/README.md` but not built —

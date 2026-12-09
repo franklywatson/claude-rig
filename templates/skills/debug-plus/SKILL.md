@@ -7,7 +7,9 @@ user-invocable: true
 
 <!-- rig-generated -->
 
-> **Deprecated.** Use `superpowers:systematic-debugging` directly; rig's hooks still apply. This skill is removed in the next major release.
+<!-- markdownlint-disable-next-line MD041 -->
+> **Deprecated.** Use `superpowers:systematic-debugging` directly; rig's hooks still apply. This
+> skill is removed in the next major release.
 
 # debug+ — Systematic Debugging with Scout Context
 

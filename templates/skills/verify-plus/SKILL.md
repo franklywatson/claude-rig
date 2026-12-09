@@ -7,7 +7,10 @@ user-invocable: true
 
 <!-- rig-generated -->
 
-> **Deprecated.** Use `superpowers:verification-before-completion` directly; rig's hooks still apply. This skill is removed in the next major release. In plain-superpowers sessions zero-defect stays advisory once TDD starts.
+<!-- markdownlint-disable-next-line MD041 -->
+> **Deprecated.** Use `superpowers:verification-before-completion` directly; rig's hooks still
+> apply. This skill is removed in the next major release. In plain-superpowers sessions zero-defect
+> stays advisory once TDD starts.
 
 # verify+ — Evidence-Based Verification
 

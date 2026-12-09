@@ -130,8 +130,8 @@ rtk's layer as much as anyone's). Our reading is mostly from the abstracts, and
 one study uses open-weight models with estimated cost, so treat them as
 evidence about the class, not as findings about any one tool.
 
-That includes rtk and jcodemunch, which rig keeps. Rig's own replay benchmark
-(`bench/tool-layer`) found rtk saves about 12% of capped context on simple
+That includes rtk and jcodemunch, which rig keeps. rig's tool-layer replay
+benchmark (PR #298) found rtk saves about 12% of capped context on simple
 commands, with a median per-command ratio of 1.00, so the headline numbers
 `/savings` prints are an upper bound on what you will notice.
 
