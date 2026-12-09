@@ -89,10 +89,34 @@ describe('initCommand', () => {
     expect(readFileSync(agentPath, 'utf-8')).toBe('# My custom implementer\n');
   });
 
-  it('installs agent-loops reference into brain-plus and plan-plus', async () => {
+  it('installs agent-loops reference into loop-design and gated-plan', async () => {
     await initCommand(tempDir, { force: false });
-    expect(existsSync(join(tempDir, '.claude', 'skills', 'brain-plus', 'references', 'agent-loops.md'))).toBe(true);
-    expect(existsSync(join(tempDir, '.claude', 'skills', 'plan-plus', 'references', 'agent-loops.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'loop-design', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'gated-plan', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'loop-design', 'references', 'agent-loops.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'gated-plan', 'references', 'agent-loops.md'))).toBe(true);
+  });
+
+  it('installs brain-plus and plan-plus as redirect stubs without a reference copy', async () => {
+    await initCommand(tempDir, { force: false });
+    const brain = readFileSync(join(tempDir, '.claude', 'skills', 'brain-plus', 'SKILL.md'), 'utf-8');
+    const plan = readFileSync(join(tempDir, '.claude', 'skills', 'plan-plus', 'SKILL.md'), 'utf-8');
+    expect(brain).toContain('loop-design');
+    expect(brain).not.toContain('## Procedure');
+    expect(plan).toContain('gated-plan');
+    expect(plan).not.toContain('## Procedure');
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'brain-plus', 'references', 'agent-loops.md'))).toBe(false);
+  });
+
+  it('backs up an edited pre-existing brain-plus skill before the stub lands', async () => {
+    const skillPath = join(tempDir, '.claude', 'skills', 'brain-plus', 'SKILL.md');
+    mkdirSync(join(tempDir, '.claude', 'skills', 'brain-plus'), { recursive: true });
+    const edited = '<!-- rig-generated -->\n# my customised brain+\n';
+    writeFileSync(skillPath, edited);
+    const report = await initCommand(tempDir, { force: false });
+    expect(readFileSync(skillPath + '.rig-backup', 'utf-8')).toBe(edited);
+    expect(readFileSync(skillPath, 'utf-8')).toContain('loop-design');
+    expect(report.backedUp).toContain('.claude/skills/brain-plus/SKILL.md');
   });
 
   it('creates .harness.yaml with defaults', async () => {
@@ -1042,7 +1066,7 @@ describe('install record and backups', () => {
     const record = JSON.parse(readFileSync(recordPath(), 'utf-8')) as { files: Record<string, string> };
     expect(record.files[skillKey]).toBe(createHash('sha256').update(readFileSync(skill(), 'utf-8')).digest('hex'));
     expect(Object.keys(record.files)).toContain('.claude/agents/implementer.md');
-    expect(Object.keys(record.files)).toContain('.claude/skills/brain-plus/references/agent-loops.md');
+    expect(Object.keys(record.files)).toContain('.claude/skills/loop-design/references/agent-loops.md');
     expect(report).toEqual({ backedUp: [], replaced: [] });
   });
 
