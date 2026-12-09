@@ -314,3 +314,51 @@ describe('checkZeroDefect phase awareness (tdd+/sdd+ RED exemption)', () => {
     expect(result?.level).toBe('advise');
   });
 });
+
+
+describe('checkZeroDefect: tests written or edited this session', () => {
+  let config: HarnessConfig;
+
+  beforeEach(() => {
+    config = structuredClone(DEFAULT_CONFIG);
+  });
+
+  it('defaults unrelated_errors to advise', () => {
+    expect(DEFAULT_CONFIG.rules.zero_defect?.unrelated_errors).toBe('advise');
+  });
+
+  it('advises, not blocks, when every failing test is one the session wrote or edited', () => {
+    const output = 'FAIL tests/router/rtk-guard.test.ts > feedsProgram > flag';
+    const result = checkZeroDefect(
+      output, config, ['tests/router/rtk-guard.test.ts', 'src/router/rtk-guard.ts'], null,
+      ['/repo/tests/router/rtk-guard.test.ts'],
+    );
+    expect(result?.level).toBe('advise');
+    expect(result?.message).toContain('this session');
+    expect(result?.message).not.toContain('[BLOCK]');
+  });
+
+  it('still blocks a failing test the session did not edit when its source changed', () => {
+    const output = [
+      'FAIL tests/router/rtk-guard.test.ts > a',
+      'FAIL tests/router/hook.test.ts > b',
+    ].join('\n');
+    const result = checkZeroDefect(
+      output, config, ['src/router/hook.ts', 'tests/router/rtk-guard.test.ts'], null,
+      ['/repo/tests/router/rtk-guard.test.ts'],
+    );
+    expect(result?.level).toBe('block');
+    expect(result?.message).toContain('tests/router/hook.test.ts');
+    expect(result?.message).toContain('this session');
+  });
+
+  it('advises on session-written failing tests even without a changed-files list', () => {
+    const result = checkZeroDefect('FAIL tests/new.test.ts > x', config, undefined, null, ['tests/new.test.ts']);
+    expect(result?.level).toBe('advise');
+  });
+
+  it('treats an empty changed-files list as all pre-existing (advise by default)', () => {
+    const result = checkZeroDefect('FAIL tests/old.test.ts > x', config, [], null, []);
+    expect(result?.level).toBe('advise');
+  });
+});

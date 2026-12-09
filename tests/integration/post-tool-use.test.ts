@@ -35,6 +35,35 @@ describe('PostToolUse hook E2E', () => {
     await initCommand(tempDir, { force: false });
     hookPath = join(tempDir, '.claude', 'hooks', 'scripts', 'post-tool-use.ts');
     expect(existsSync(hookPath)).toBe(true);
+    // The fixture is not a git repo, so every failure is "pre-existing". The
+    // default (unrelated_errors: advise) would make all of them advisory; this
+    // suite exercises the block plumbing (exit 2, stderr), so opt in to block.
+    writeFileSync(join(tempDir, '.harness.yaml'), [
+      'rules:',
+      '  zero_defect:',
+      '    tolerance: strict',
+      '    unrelated_errors: block',
+      '',
+    ].join('\n'));
+  }, HOOK_TIMEOUT);
+
+  it('advises, exit 0, on a failure in an unchanged file under the default config', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rig-e2e-post-default-'));
+    try {
+      await initCommand(dir, { force: false });
+      const result = await runHook(join(dir, '.claude', 'hooks', 'scripts', 'post-tool-use.ts'), {
+        session_id: SESSION_ID, hook_event_name: 'PostToolUse', tool_name: 'Bash',
+        tool_input: { command: 'npx vitest run' },
+        tool_response: { stdout: 'FAIL tests/old.test.ts > x\nTests: 1 failed', stderr: '', interrupted: false, isImage: false },
+      }, dir);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('PRE-EXISTING');
+    } finally {
+      for (const path of [sessionCachePath(dir, SESSION_ID), sessionCachePath(dir)]) {
+        if (existsSync(path)) unlinkSync(path);
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, HOOK_TIMEOUT);
 
   afterAll(() => {
@@ -416,7 +445,7 @@ describe('PostToolUse hook E2E', () => {
       expect(jsonLine).toBeDefined();
       const parsed = JSON.parse(jsonLine as string);
       expect(parsed.hookSpecificOutput.hookEventName).toBe('PostToolUse');
-      expect(parsed.hookSpecificOutput.additionalContext).toContain('ZERO-DEFECT');
+      expect(parsed.hookSpecificOutput.additionalContext).toContain('FAIL tests/hooks.test.ts');
       expect(parsed.hookSpecificOutput.additionalContext).toContain('[BLOCK]');
     } finally {
       for (const path of [sessionCachePath(adviseDir, SESSION_ID), sessionCachePath(adviseDir)]) {

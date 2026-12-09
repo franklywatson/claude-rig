@@ -96,6 +96,27 @@ function isRelatedToChangedFile(testFile: string, changedFiles: string[]): boole
   return false;
 }
 
+/**
+ * True when a failing test file (as the runner prints it, usually relative)
+ * is one the session itself wrote or edited (recorded as absolute or relative).
+ */
+function isSessionTestFile(testFile: string, sessionTestFiles: string[]): boolean {
+  const rel = testFile.replace(/^\.\//, '');
+  return sessionTestFiles.some(f => f === rel || f.endsWith(`/${rel}`));
+}
+
+/** Split named failure lines into those in session-written tests and the rest. */
+function splitSessionFailures(lines: string[], sessionTestFiles: string[]): { session: string[]; other: string[] } {
+  const session: string[] = [];
+  const other: string[] = [];
+  for (const line of lines) {
+    const filePath = extractFilePath(line);
+    if (filePath && isSessionTestFile(filePath, sessionTestFiles)) session.push(line);
+    else other.push(line);
+  }
+  return { session, other };
+}
+
 export interface ClassifiedFailure {
   regressions: string[];
   preExisting: string[];
@@ -146,15 +167,21 @@ export function classifyFailures(testOutput: string, changedFiles: string[]): Cl
  * block applies outside scoped phases (e.g. verify+), where a green suite is
  * mandatory. Mirrors checkTestScope's phase gating. currentPhase is omitted by
  * callers that don't track phase, leaving the strict behavior unchanged.
+ *
+ * sessionTestFiles: test files the session wrote or edited. A failure in one
+ * of those is the RED step of a test just written, in any phase, so it is
+ * reported as advisory. Only failures in tests the session did not touch can
+ * block.
  */
 export function checkZeroDefect(
   testOutput: string,
   config: HarnessConfig,
   changedFiles?: string[],
   currentPhase?: string | null,
+  sessionTestFiles: string[] = [],
 ): EnforcementViolation | null {
   const tolerance = config.rules.zero_defect?.tolerance ?? 'strict';
-  const unrelatedErrors = config.rules.zero_defect?.unrelated_errors ?? 'block';
+  const unrelatedErrors = config.rules.zero_defect?.unrelated_errors ?? 'advise';
 
   const hasFailure = FAILURE_PATTERNS.some(p => p.test(testOutput));
   if (!hasFailure) return null;
@@ -165,22 +192,32 @@ export function checkZeroDefect(
   const inScopedPhase = currentPhase != null && SCOPED_PHASES.includes(currentPhase);
   const effectiveTolerance = inScopedPhase ? 'permissive' : tolerance;
 
-  // No changed files provided — use original behavior
+  const named = testOutput.split('\n').filter(isNamedFailureLine).map(l => l.trim());
+  const { session: sessionFailures, other: otherFailures } = splitSessionFailures(named, sessionTestFiles);
+  const sessionPart = sessionFailures.length > 0 ? formatSessionTestsMessage(sessionFailures) : null;
+
+  // Every named failure is in a test the session wrote or edited: advise only.
+  if (sessionPart && otherFailures.length === 0) return sessionPart;
+
+  // No changed files provided — use original behavior for the rest
   if (!changedFiles) {
-    return formatViolation(testOutput, effectiveTolerance);
+    const rest = formatViolation(sessionPart ? otherFailures.join('\n') : testOutput, effectiveTolerance);
+    return sessionPart ? combine([rest, sessionPart]) : rest;
   }
 
-  // Classify failures
-  const { regressions, preExisting } = classifyFailures(testOutput, changedFiles);
+  // Classify the failures outside session-written tests
+  const { regressions, preExisting } = classifyFailures(
+    sessionPart ? otherFailures.join('\n') : testOutput, changedFiles,
+  );
 
   // No regressions — check pre-existing handling
   if (regressions.length === 0) {
-    if (unrelatedErrors === 'silent' || preExisting.length === 0) return null;
+    if (unrelatedErrors === 'silent' || preExisting.length === 0) return sessionPart;
     if (unrelatedErrors === 'advise') {
-      return formatPreExistingMessage(preExisting);
+      return combine([formatPreExistingMessage(preExisting), sessionPart]);
     }
     // block: fall through to format all as violations
-    return formatViolation(testOutput, effectiveTolerance);
+    return combine([formatViolation(preExisting.join('\n'), effectiveTolerance), sessionPart]);
   }
 
   // Has regressions — always block on those
@@ -194,9 +231,33 @@ export function checkZeroDefect(
     parts.push(formatPreExistingMessage(preExisting));
   }
 
+  return combine([...parts, sessionPart]);
+}
+
+/** Join violations; any block-level part makes the whole result block-level. */
+function combine(parts: (EnforcementViolation | null)[]): EnforcementViolation | null {
+  const present = parts.filter((p): p is EnforcementViolation => p !== null);
+  if (present.length === 0) return null;
+  if (present.length === 1) return present[0];
   return {
-    level: parts.some(p => p.level === 'block') ? 'block' : 'advise',
-    message: parts.map(p => p.message).join('\n\n---\n\n'),
+    level: present.some(p => p.level === 'block') ? 'block' : 'advise',
+    message: present.map(p => p.message).join('\n\n---\n\n'),
+  };
+}
+
+function formatSessionTestsMessage(failures: string[]): EnforcementViolation {
+  // A test the session just wrote or edited is expected to fail first (RED),
+  // so these never escalate the combined result to block on their own.
+  return {
+    level: 'advise',
+    message: [
+      '[ADVISE] FAILING TEST(S) WRITTEN OR EDITED THIS SESSION',
+      '',
+      `${failures.length} failure(s) in tests written or edited this session:`,
+      ...failures.slice(0, 10).map(l => `  ${clipDiagnostic(l)}`),
+      '',
+      'Expected while a new test is red. Make them pass before you finish.',
+    ].join('\n'),
   };
 }
 

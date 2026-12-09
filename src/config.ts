@@ -47,7 +47,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     },
     zero_defect: {
       tolerance: 'strict',
-      unrelated_errors: 'block',
+      unrelated_errors: 'advise',
     },
     workflow: {
       branch_discipline: 'advise',
