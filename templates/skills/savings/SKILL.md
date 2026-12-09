@@ -70,7 +70,7 @@ Report token savings from rtk and jcodemunch usage during this session.
    `headroom perf --format json --hours 24` and read `tokens_saved`,
    `savings_pct`, `total_requests`, and `cache_hit_pct`. Include the headroom
    line only when `total_requests > 0`. These are context-layer savings — they
-   overlap tool-layer (rtk/jcodemunch) savings at the boundary, so report them
+   overlap tool-layer (rtk/jcodemunch) savings at the boundary, and rig's Headroom integration is deprecated (removal in the next major release), so report them
    on their own line and NEVER add them to the rtk/jcodemunch numbers. If
    `headroomInitialized` is false/absent or the command fails, skip headroom
    reporting.
@@ -83,9 +83,9 @@ With session data (baseline + delta available), single project:
 
 ```
 [rig] Session Savings
-  rtk: X.XM saved (N calls, +XK this session)
-  jcodemunch: XK saved (N queries, 150M total all-time)
-  headroom: XK saved (context layer — N requests, X% compression, X% cache hits; not summed with tool-layer savings)
+  rtk: X.XM saved (N calls, +XK this session, tokens, not billed cost)
+  jcodemunch: XK saved (N queries, 150M total all-time, tokens, not billed cost)
+  headroom: XK saved (context layer — N requests, X% compression, X% cache hits; not summed with tool-layer savings; integration deprecated, tokens, not billed cost)
   graphify: N nodes, M edges, K communities (X% EXTRACTED, X% INFERRED, X% AMBIGUOUS)
 ```
 
@@ -105,8 +105,8 @@ With session data, multi-project (scouted external repos):
 
 ```
 [rig] Session Savings
-  rtk: X.XM saved (N calls, +XK this session)
-  jcodemunch: XK saved (N queries, 150M total all-time)
+  rtk: X.XM saved (N calls, +XK this session, tokens, not billed cost)
+  jcodemunch: XK saved (N queries, 150M total all-time, tokens, not billed cost)
   graphify:
     project-a: N nodes, M edges, K communities (X% EXTRACTED, X% INFERRED, X% AMBIGUOUS)
     project-b: N nodes, M edges, K communities (X% EXTRACTED, X% INFERRED, X% AMBIGUOUS)

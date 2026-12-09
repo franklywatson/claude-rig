@@ -1157,6 +1157,45 @@ describe('handleSessionStart', () => {
       expect(output).toContain('headroom: proxy configured (context-layer compression)');
     });
 
+    it('prints the Headroom deprecation line in the summary only, never in the agent context', async () => {
+      vi.mocked(execSync).mockImplementation((cmd: string) => {
+        if (cmd === 'which rtk') throw new Error('not found');
+        if (cmd === 'which jcodemunch') return '/usr/bin/jcodemunch';
+        if (cmd.includes('list_repos')) return '{"repos":["local/test-project"]}';
+        if (cmd === 'which headroom') return '/usr/local/bin/headroom';
+        return '';
+      });
+      const settingsPath = '/home/user/test-project/.claude/settings.json';
+      const { summary, agentContext } = await buildSession('/home/user/test-project', cache, {
+        readFile: (p) => {
+          if (p === settingsPath) {
+            return JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' } });
+          }
+          throw new Error(`ENOENT: ${p}`);
+        },
+        existsCheck: (p) => p === settingsPath,
+      });
+
+      const line = summary.split('\n').find(l => l.includes('[DEPRECATED]'));
+      expect(line).toBeDefined();
+      expect(summary).toContain("[DEPRECATED] rig's Headroom integration will be removed in the next major release");
+      expect(summary).toContain('Token savings: what the evidence says');
+      expect(agentContext).not.toContain('DEPRECATED');
+      expect(agentContext).not.toContain('Headroom');
+    });
+
+    it('omits the Headroom deprecation line when headroom is not configured', async () => {
+      vi.mocked(execSync).mockImplementation((cmd: string) => {
+        if (cmd === 'which rtk') throw new Error('not found');
+        if (cmd === 'which jcodemunch') return '/usr/bin/jcodemunch';
+        if (cmd.includes('list_repos')) return '{"repos":["local/test-project"]}';
+        return '';
+      });
+      const output = await startSession('/home/user/test-project', cache, { envVars: {} });
+      expect(output).not.toContain('DEPRECATED');
+      expect(output).not.toContain('Token savings: what the evidence says');
+    });
+
     it('reports agent-teams when the experimental flag is set', async () => {
       vi.mocked(execSync).mockImplementation((cmd: string) => {
         if (cmd === 'which rtk') throw new Error('not found');
