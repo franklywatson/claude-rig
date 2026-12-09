@@ -314,6 +314,11 @@ reference them dynamically instead of hardcoding assumptions.
 Parses test output (vitest, jest, pytest patterns) for failure indicators. Classifies as pass, fail,
 or unknown. Supports pre-existing failure classification via `git diff` — failures in untouched
 files are reported separately from regressions based on `zero_defect.unrelated_errors` config.
+The changed-files list is not trusted from the session-start snapshot: when a test
+command's output shows a failure (or the command exits non-zero), the hook re-reads
+`git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` through
+the injectable `ExecFn`, stores the result in the session cache, and falls back to the
+stored snapshot if git fails. Green runs make no git calls.
 
 When rig checks a standalone test command, it filters reporter titles, command
 echoes and numbered source excerpts before looking for diagnostics. For example,
@@ -657,8 +662,11 @@ working transport in priority order:
 
 The winning transport is recorded on `Environment.jcodemunchTransport` and
 reused verbatim for session-start auto-indexing — it is never re-derived.
-CWD-to-repo matching prefers exact `source_root` paths from `list_repos`,
-falling back to strict basename equality. The MCP `initialize` response's
+CWD-to-repo matching prefers exact `source_root` paths from `list_repos`
+(compared by canonical path, so symlinked or differently-cased spellings of one
+directory match), falling back to strict basename equality only for entries
+that carry no `source_root` — an entry pointing at another checkout never
+matches a same-named directory. The MCP `initialize` response's
 `protocolVersion` is validated (warn-only), and rtk/graphify versions are
 probed for diagnostics (graphify warns outside its tested range).
 

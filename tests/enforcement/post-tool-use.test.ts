@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { ExecFn } from '../../src/session/metrics.js';
 import { resolve } from 'node:path';
 import { handlePostToolUse, handlePostToolUseFailure, isShellQuotablePath, SKILL_PHASE_MAP } from '../../src/enforcement/post-tool-use.js';
 import { SkillPhaseTracker } from '../../src/skills/phase-tracker.js';
@@ -1154,5 +1155,69 @@ describe('isShellQuotablePath', () => {
   it('allows a doubled backslash on win32, where UNC paths start with one', () => {
     expect(isShellQuotablePath('\\\\host\\share\\proj', 'win32')).toBe(true);
     expect(isShellQuotablePath('C:\\ext\\\\proj', 'win32')).toBe(true);
+  });
+});
+
+describe('live changed-files refresh on test failure (#279)', () => {
+  const fail = 'FAIL tests/a.test.ts > breaks\n1 failed';
+  const run = (exec: ExecFn | undefined, cache: SessionCache, output = fail) =>
+    handlePostToolUse('Bash', { command: 'npx vitest run' }, new FileTracker(), cache, DEFAULT_CONFIG, exec, output);
+  const gitExec = (diff: string, untracked = '', calls: string[] = []): ExecFn => (cmd) => {
+    calls.push(cmd);
+    if (cmd.startsWith('git diff --name-only HEAD')) return diff;
+    if (cmd.startsWith('git ls-files --others --exclude-standard')) return untracked;
+    throw new Error('unexpected ' + cmd);
+  };
+  const silentConfig = () => {
+    const c = structuredClone(DEFAULT_CONFIG);
+    c.rules.zero_defect!.unrelated_errors = 'silent';
+    return c;
+  };
+  const runSilent = (exec: ExecFn | undefined, cache: SessionCache) =>
+    handlePostToolUse('Bash', { command: 'npx vitest run' }, new FileTracker(), cache, silentConfig(), exec, fail);
+
+  it('clean start: an edit made later makes the failing related test a regression', () => {
+    const cache = new SessionCache();
+    expect(cache.getChangedFiles()).toEqual([]);
+    const v = runSilent(gitExec('src/a.ts\n'), cache);
+    expect(v?.level).toBe('block');
+    expect(v?.message).toContain('tests/a.test.ts');
+    expect(cache.getChangedFiles()).toEqual(['src/a.ts']);
+  });
+
+  it('dirty start: later edits are added to the stale snapshot', () => {
+    const cache = new SessionCache();
+    cache.setChangedFiles(['src/other.ts']);
+    expect(runSilent(gitExec('src/other.ts\nsrc/a.ts\n'), cache)?.level).toBe('block');
+    expect(cache.getChangedFiles()).toEqual(['src/other.ts', 'src/a.ts']);
+  });
+
+  it('an untracked new test file counts as changed', () => {
+    const cache = new SessionCache();
+    cache.setChangedFiles(['src/other.ts']);
+    expect(runSilent(gitExec('src/other.ts\n', 'tests/a.test.ts\n'), cache)?.level).toBe('block');
+    expect(cache.getChangedFiles()).toContain('tests/a.test.ts');
+  });
+
+  it('falls back to the stored snapshot when git fails', () => {
+    const cache = new SessionCache();
+    cache.setChangedFiles(['src/other.ts']);
+    const broken: ExecFn = () => { throw new Error('not a git repo'); };
+    expect(runSilent(broken, cache)).toBeNull();
+    expect(cache.getChangedFiles()).toEqual(['src/other.ts']);
+  });
+
+  it('makes no git calls on a green run', () => {
+    const calls: string[] = [];
+    const cache = new SessionCache();
+    expect(run(gitExec('src/a.ts', '', calls), cache, 'Tests  3 passed (3)')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('refreshes on the PostToolUseFailure path too', () => {
+    const cache = new SessionCache();
+    const v = handlePostToolUseFailure('Bash', { command: 'npx vitest run' }, 'Exit code 1\n' + fail, cache, silentConfig(), gitExec('src/a.ts'));
+    expect(v?.level).toBe('block');
+    expect(cache.getChangedFiles()).toEqual(['src/a.ts']);
   });
 });

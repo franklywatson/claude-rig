@@ -4,7 +4,7 @@ import { SessionCache } from '../session/cache.js';
 import type { EnforcementViolation, HarnessConfig } from '../types.js';
 import { checkStaleTests, staleSetKey } from './stale-test.js';
 import { checkConstitutional } from './constitutional.js';
-import { checkZeroDefect, clipDiagnostic, filterTestOutput, isNamedFailureLine } from './zero-defect.js';
+import { checkZeroDefect, hasTestFailure, clipDiagnostic, filterTestOutput, isNamedFailureLine } from './zero-defect.js';
 import { checkCompoundTestFailure } from './compound-test.js';
 import { isSingleTestCommand } from './test-command.js';
 import {
@@ -72,6 +72,27 @@ export function handlePostToolUse(
   );
 }
 
+/**
+ * Re-read the live changed-files list (tracked changes vs HEAD plus untracked
+ * files) so unrelated_errors classification sees edits made after session
+ * start. Falls back to the stored snapshot when git is unavailable or fails.
+ */
+function refreshChangedFiles(cache: SessionCache, execFn?: ExecFn): string[] {
+  const snapshot = cache.getChangedFiles();
+  if (!execFn) return snapshot;
+  try {
+    const lines = (cmd: string) => execFn(cmd, { timeout: 5000 }).split('\n').map(l => l.trim()).filter(Boolean);
+    const live = [...new Set([
+      ...lines('git diff --name-only HEAD'),
+      ...lines('git ls-files --others --exclude-standard'),
+    ])];
+    cache.setChangedFiles(live);
+    return live;
+  } catch {
+    return snapshot;
+  }
+}
+
 /** A failed Bash call carries its output in error. Only read session state here. */
 export function handlePostToolUseFailure(
   tool: string,
@@ -79,12 +100,13 @@ export function handlePostToolUseFailure(
   error: unknown,
   cache: SessionCache,
   config: HarnessConfig,
+  execFn?: ExecFn,
 ): EnforcementViolation | null {
   if (tool !== 'Bash' || typeof error !== 'string' ||
       typeof args.command !== 'string') return null;
   if (!isSingleTestCommand(args.command)) return checkCompoundTestFailure(args.command, error, config);
 
-  const changed = cache.getChangedFiles();
+  const changed = refreshChangedFiles(cache, execFn);
   const phase = cache.getCurrentPhase();
   const { diagnostics, context } = filterTestOutput(error, 'failure');
   const violation = checkZeroDefect(diagnostics.join('\n'), config, changed.length ? changed : undefined, phase);
@@ -193,9 +215,11 @@ function runPostToolChecks(
     if (/vitest|jest|pytest|mocha/.test(command)) {
       const output = extractBashOutput(toolResponse, args);
       if (output) {
-        const changedFiles = cache.getChangedFiles();
+        const checked = isSingleTestCommand(command) ? filterTestOutput(output, 'success').diagnostics.join('\n') : output;
+        // Only a failing run needs the live list; green runs make no git calls.
+        const changedFiles = hasTestFailure(checked) ? refreshChangedFiles(cache, execFn) : cache.getChangedFiles();
         const zeroDefect = checkZeroDefect(
-          isSingleTestCommand(command) ? filterTestOutput(output, 'success').diagnostics.join('\n') : output,
+          checked,
           config,
           changedFiles.length > 0 ? changedFiles : undefined,
           cache.getCurrentPhase(),
