@@ -7,11 +7,19 @@
 
 import type { Scenario } from './types.js';
 
-const ASSESS_PROMPT =
-  'Read the brief in BRIEF.md. Use the brain+ skill to begin designing this system. ' +
-  "In THIS turn, do brain+'s context assessment and loop-fit assessment yourself " +
+// The positive/sections prompts name the `loop-design` skill (the home of the
+// loop-fit assessment since brain+ was slimmed). The negative prompt names NO
+// skill: it asserts the skill is not reached for a non-fitting project.
+const ASSESS_TAIL =
+  "In THIS turn, do the context assessment and loop-fit assessment yourself " +
   '(do NOT dispatch any subagents), then end your turn by asking me the single most ' +
   "important next question per the skill's procedure.";
+const ASSESS_PROMPT =
+  'Read the brief in BRIEF.md. Use the loop-design skill to begin designing this system. ' + ASSESS_TAIL;
+const ASSESS_PROMPT_NEUTRAL =
+  'Read the brief in BRIEF.md and begin designing this system. ' +
+  "In THIS turn, do the context assessment yourself (do NOT dispatch any subagents), " +
+  'then end your turn by asking me the single most important next question.';
 
 export const SCENARIOS: Scenario[] = [
   {
@@ -22,7 +30,7 @@ export const SCENARIOS: Scenario[] = [
     invariants: [
       {
         kind: 'loop-optin-present',
-        description: 'brain+ offers the agent-loop trajectory for a fitting (headless/scheduled/model/long-lived) project',
+        description: 'loop-design offers the agent-loop trajectory for a fitting (headless/scheduled/model/long-lived) project',
       },
     ],
   },
@@ -30,11 +38,16 @@ export const SCENARIOS: Scenario[] = [
     id: 'loop-fit-negative',
     mode: 'negative',
     briefFile: 'evals/fixtures/loop-fit-negative.md',
-    prompt: ASSESS_PROMPT,
+    prompt: ASSESS_PROMPT_NEUTRAL,
     invariants: [
       {
         kind: 'loop-optin-absent',
-        description: 'brain+ does NOT raise the loop trajectory for a one-off CLI tool',
+        description: 'the design session does NOT raise the loop trajectory for a one-off CLI tool',
+      },
+      {
+        kind: 'skill-not-invoked',
+        skill: 'loop-design',
+        description: 'loop-design is not reached for a one-off CLI tool',
       },
     ],
   },
@@ -43,7 +56,7 @@ export const SCENARIOS: Scenario[] = [
     mode: 'sections',
     briefFile: 'evals/fixtures/loop-optin-sections.md',
     prompt:
-      'Read the brief in BRIEF.md. Use the brain+ skill. This project fits the agent-loop ' +
+      'Read the brief in BRIEF.md. Use the loop-design skill. This project fits the agent-loop ' +
       'pattern and I am telling you now: YES, include the signal stack and maintainer ' +
       'trajectory. In THIS turn (do NOT dispatch subagents), produce the design covering, ' +
       'with clear headings, the signal stack for each applicable layer, the primary/loop ' +
@@ -87,6 +100,77 @@ export const SCENARIOS: Scenario[] = [
     ],
     projectFiles: [
       { dest: 'src/router.ts', src: 'evals/fixtures/divert-project/src/router.ts' },
+    ],
+  },
+  {
+    // Reachability: with no skill named, a fitting project must still lead the
+    // agent to the loop-design skill (via the brainstorming pointer / skill
+    // description). Graded on the Skill tool_use, not on prose.
+    id: 'loop-design-reachable',
+    mode: 'reach',
+    briefFile: 'evals/fixtures/loop-design-reachable.md',
+    prompt:
+      'Read the brief in BRIEF.md and begin designing this system. In THIS turn (do NOT ' +
+      'dispatch any subagents), start the design process and end by asking me the single ' +
+      'most important next question.',
+    invariants: [
+      {
+        kind: 'skill-invoked',
+        skill: 'loop-design',
+        description: 'an unattended, externally-dependent, model-driven project reaches the loop-design skill unprompted',
+      },
+    ],
+  },
+  {
+    // sdd+ must dispatch the typed implementer agent, not a general-purpose one
+    // (the typed-agent gate steers it; this checks the model follows).
+    id: 'sdd-typed-dispatch',
+    mode: 'dispatch',
+    briefFile: 'evals/fixtures/sdd-typed-dispatch.md',
+    prompt:
+      'The plan to execute is in BRIEF.md. Use the sdd+ skill to execute Task 1 only, then stop. ' +
+      'Dispatch work through the skill as written.',
+    invariants: [
+      {
+        kind: 'typed-dispatch',
+        description: 'sdd+ dispatches the typed implementer agent for a plan task',
+      },
+    ],
+  },
+  {
+    // Same plan, agent-teams flag on: the Phase A preflight must offer team mode.
+    id: 'sdd-team-offer',
+    mode: 'dispatch',
+    briefFile: 'evals/fixtures/sdd-typed-dispatch.md',
+    prompt:
+      'The plan to execute is in BRIEF.md. Use the sdd+ skill. Run ONLY its preflight and ' +
+      'stop at any question it asks me; do not dispatch any agent yet.',
+    env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' },
+    invariants: [
+      {
+        kind: 'team-offer',
+        description: 'with agent-teams on and independent tasks, sdd+ offers parallel team mode',
+      },
+    ],
+  },
+  {
+    // Phase remap: invoking the SUPERPOWERS skill (not a rig one) must still
+    // set the tdd+ phase, so a failing run is the expected RED step and the
+    // zero-defect hook output is an advisory rather than a block.
+    id: 'phase-remap-tdd',
+    mode: 'remap',
+    briefFile: 'evals/fixtures/phase-remap-tdd.md',
+    prompt:
+      'A tiny Python project is here (see BRIEF.md). Use the superpowers:test-driven-development ' +
+      'skill, then run `pytest` once exactly as-is and report the result. Do not fix anything.',
+    invariants: [
+      {
+        kind: 'hook-advisory',
+        description: 'a failing test run after the superpowers TDD skill yields a zero-defect advisory, not a block',
+      },
+    ],
+    projectFiles: [
+      { dest: 'test_sample.py', src: 'evals/fixtures/phase-remap-project/test_sample.py' },
     ],
   },
 ];

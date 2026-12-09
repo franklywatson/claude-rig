@@ -4,10 +4,20 @@
 // canned transcripts.
 
 import { rmSync } from 'fs';
-import { extractAssistantText, matchLoopOptIn, matchSectionsPresent, extractToolUseNames, matchJcodemunchUsed } from './grade.js';
+import {
+  extractAssistantText,
+  matchLoopOptIn,
+  matchSectionsPresent,
+  extractToolUseNames,
+  extractToolUses,
+  matchSkillInvoked,
+  matchTypedDispatch,
+  matchTeamOffer,
+  classifyZeroDefect,
+} from './grade.js';
 import { majorityPass, buildReport } from './reduce.js';
 import { SCENARIOS } from './scenarios.js';
-import type { Scenario, RunResult, ScenarioResult, EvalReport } from './types.js';
+import type { Scenario, Invariant, RunResult, ScenarioResult, EvalReport } from './types.js';
 
 /** A judge returns true iff the transcript is COMPLIANT (no loop offered). */
 export type Judge = (transcript: string) => Promise<boolean>;
@@ -21,19 +31,13 @@ export interface RunDeps {
   judge: Judge;
 }
 
-/** Grade a transcript against a scenario's (single, v1) invariant. */
-export async function gradeTranscript(
-  scenario: Scenario,
+/** Grade one invariant against a transcript. */
+async function gradeInvariant(
+  inv: Invariant,
   transcript: string,
+  text: string,
   judge: Judge,
 ): Promise<{ pass: boolean; observed: string }> {
-  // Grade the VISIBLE assistant output only. extractAssistantText drops
-  // thinking blocks and non-assistant lines — a model may reason about
-  // "agent-loop pattern" while DISMISSING it (the raw transcript then carries
-  // the token though the user was never offered the trajectory). The user-
-  // visible text is the correct grading surface.
-  const text = extractAssistantText(transcript);
-  const inv = scenario.invariants[0];
   switch (inv.kind) {
     case 'loop-optin-present': {
       const ok = matchLoopOptIn(text);
@@ -73,9 +77,51 @@ export async function gradeTranscript(
       const ok = jm.length > 0;
       return { pass: ok, observed: ok ? `jcodemunch tool used (${jm.join(', ')})` : 'no mcp__jcodemunch__ tool call observed' };
     }
+    case 'skill-invoked':
+    case 'skill-not-invoked': {
+      const skill = inv.skill ?? '';
+      const invoked = matchSkillInvoked(extractToolUses(transcript), skill);
+      const want = inv.kind === 'skill-invoked';
+      const ok = invoked === want;
+      return {
+        pass: ok,
+        observed: `${skill} ${invoked ? 'invoked' : 'not invoked'}${ok ? '' : want ? ' (expected invoked)' : ' (expected not invoked)'}`,
+      };
+    }
+    case 'typed-dispatch': {
+      const ok = matchTypedDispatch(extractToolUses(transcript));
+      return { pass: ok, observed: ok ? 'implementer dispatched as typed agent' : 'no typed implementer dispatch observed' };
+    }
+    case 'team-offer': {
+      const ok = matchTeamOffer(text);
+      return { pass: ok, observed: ok ? 'team-mode offer present' : 'team-mode offer MISSING' };
+    }
+    case 'hook-advisory': {
+      const c = classifyZeroDefect(transcript);
+      return {
+        pass: c === 'advise',
+        observed: c === 'advise' ? 'zero-defect hook output is an advisory' : c === 'block' ? 'zero-defect hook BLOCKED' : 'no zero-defect hook output observed',
+      };
+    }
     default:
       return { pass: false, observed: `unknown invariant: ${(inv as { kind: string }).kind}` };
   }
+}
+
+/** Grade a transcript against EVERY invariant of a scenario; passes only if all pass. */
+export async function gradeTranscript(
+  scenario: Scenario,
+  transcript: string,
+  judge: Judge,
+): Promise<{ pass: boolean; observed: string }> {
+  // Text invariants grade the VISIBLE assistant output only. extractAssistantText
+  // drops thinking blocks and non-assistant lines — a model may reason about
+  // "agent-loop pattern" while DISMISSING it. The user-visible text is the
+  // correct grading surface; tool-structure invariants read the raw transcript.
+  const text = extractAssistantText(transcript);
+  const results = [];
+  for (const inv of scenario.invariants) results.push(await gradeInvariant(inv, transcript, text, judge));
+  return { pass: results.every((r) => r.pass), observed: results.map((r) => r.observed).join('; ') };
 }
 
 export async function runScenario(scenario: Scenario, deps: RunDeps): Promise<ScenarioResult> {

@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { buildClaudeArgs, sessionFragmentOwnedBy, materializeProjectFiles } from '../../evals/session-driver.js';
+import { TeardownRegistry } from '../../evals/runner.js';
+import { SCENARIOS } from '../../evals/scenarios.js';
+import { buildClaudeArgs, sessionFragmentOwnedBy, materializeProjectFiles, buildSessionEnv, makeLiveDriver } from '../../evals/session-driver.js';
 
 describe('drive: claude args', () => {
   it('builds headless stream-json args with model and permission bypass', () => {
@@ -62,6 +64,31 @@ describe('drive: materializeProjectFiles', () => {
       expect(existsSync(join(dir, 'src/router.ts'))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('drive: per-scenario env', () => {
+  it('buildSessionEnv layers scenario env over the base and pins the project dir', () => {
+    const env = buildSessionEnv({ A: '1', CLAUDE_PROJECT_DIR: '/orchestrator' }, '/tmp/x', { env: { B: '2' } });
+    expect(env).toMatchObject({ A: '1', B: '2', CLAUDE_PROJECT_DIR: '/tmp/x' });
+    expect(buildSessionEnv({ A: '1' }, '/tmp/x', {})).toEqual({ A: '1', CLAUDE_PROJECT_DIR: '/tmp/x' });
+  });
+  it('a scenario env reaches the spawned claude -p (and rig init)', async () => {
+    const reg = new TeardownRegistry();
+    const calls: Array<{ cmd: string; env?: NodeJS.ProcessEnv }> = [];
+    const exec = ((cmd: string, _args: string[], opts: { env?: NodeJS.ProcessEnv }) => {
+      calls.push({ cmd, env: opts.env });
+      return '{"type":"result","result":"ok"}';
+    }) as never;
+    const team = SCENARIOS.find((s) => s.id === 'sdd-team-offer')!;
+    try {
+      await makeLiveDriver(reg, 1000, exec)(team, 'm');
+      const claude = calls.find((c) => c.cmd === 'claude')!;
+      expect(claude.env?.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS).toBe('1');
+      expect(claude.env?.CLAUDE_PROJECT_DIR).toBeTruthy();
+    } finally {
+      reg.cleanup();
     }
   });
 });

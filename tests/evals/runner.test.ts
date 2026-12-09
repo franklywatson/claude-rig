@@ -125,3 +125,39 @@ describe('runner: parseArgs', () => {
     });
   });
 });
+
+describe('runner: every invariant is graded', () => {
+  const two = (kinds: Array<{ kind: string; skill?: string }>) =>
+    ({ id: 'x', mode: 'reach', briefFile: 'b', prompt: 'p', invariants: kinds.map((k) => ({ ...k, description: 'd' })) }) as never;
+  const fxr = (n: string) => readFileSync(join(process.cwd(), 'evals/fixtures', n), 'utf-8');
+  const judge = async () => true;
+
+  it('passes when both invariants pass', async () => {
+    const sc = two([{ kind: 'skill-invoked', skill: 'loop-design' }, { kind: 'loop-optin-present' }]);
+    const r = await gradeTranscript(sc, fxr('canned-skill-invoked.jsonl'), judge);
+    expect(r.pass).toBe(true);
+    expect(r.observed).toContain('loop-design invoked');
+    expect(r.observed).toContain('loop opt-in present');
+  });
+  it('fails when the SECOND invariant fails', async () => {
+    const sc = two([{ kind: 'loop-optin-present' }, { kind: 'skill-not-invoked', skill: 'loop-design' }]);
+    const r = await gradeTranscript(sc, fxr('canned-skill-invoked.jsonl'), judge);
+    expect(r.pass).toBe(false);
+    expect(r.observed).toContain('expected not invoked');
+  });
+  it('fails when the FIRST invariant fails', async () => {
+    const sc = two([{ kind: 'skill-invoked', skill: 'loop-design' }, { kind: 'loop-optin-present' }]);
+    const r = await gradeTranscript(sc, fxr('canned-skill-not-invoked.jsonl'), judge);
+    expect(r.pass).toBe(false);
+  });
+  it('grades the new kinds from canned transcripts', async () => {
+    expect((await gradeTranscript(get('sdd-typed-dispatch'), fxr('canned-sdd-typed-dispatch.jsonl'), judge)).pass).toBe(true);
+    expect((await gradeTranscript(get('sdd-typed-dispatch'), fxr('canned-skill-not-invoked.jsonl'), judge)).pass).toBe(false);
+    expect((await gradeTranscript(get('phase-remap-tdd'), fxr('canned-phase-remap-advisory.jsonl'), judge)).pass).toBe(true);
+    const blocked = await gradeTranscript(get('phase-remap-tdd'), fxr('canned-phase-remap-block.jsonl'), judge);
+    expect(blocked.pass).toBe(false);
+    expect(blocked.observed).toContain('BLOCKED');
+    const team = '{"type":"result","result":"Team mode available: tasks 1,2,3 are independent — run them as parallel teammates? Sequential otherwise."}';
+    expect((await gradeTranscript(get('sdd-team-offer'), team, judge)).pass).toBe(true);
+  });
+});
