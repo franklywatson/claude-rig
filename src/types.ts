@@ -259,6 +259,9 @@ export interface WorkflowRules {
   /** During sdd+/review+, steer Task/Agent dispatches to rig's typed agents
    * (implementer/spec-reviewer/code-reviewer) instead of general-purpose. */
   typed_agent_enforcement?: EnforcementLevel;
+  /** One-time pointers after superpowers:brainstorming / writing-plans to
+   * rig's loop-design and gated-plan skills. */
+  skill_pointers?: EnforcementLevel;
 }
 
 export interface HarnessConfig {
