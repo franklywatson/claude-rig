@@ -271,7 +271,11 @@ error. A fourth check, **test scope**, runs in the PreToolUse hook: during
 suggestion before it executes.
 
 A Bash command that exits non-zero reaches the same script through the
-`PostToolUseFailure` event. For that event only the zero-defect check runs.
+`PostToolUseFailure` event. An explicit `is_interrupt: true` skips enforcement.
+For other Bash failures, only the zero-defect check runs, plus a fixed advisory
+for three compound chains (`npm run build && npm test`, `npm test && npm run lint`
+and `npx vitest run && npm run lint`) when their test section reports a failed
+file. Run the test step on its own to confirm its exit status.
 
 ### Session Start: Auto-indexing
 

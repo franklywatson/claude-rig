@@ -239,12 +239,17 @@ invocations of the chain skills (`tdd-plus`, `sdd-plus`, etc.) set the current
 phase (`setPhase`). Hooks run as separate processes, so the session cache is
 the only channel that crosses invocations.
 
-Claude Code sends failed Bash calls to `PostToolUseFailure`. The same script
-reads the payload's `error` field and checks single test commands for zero-defect
-violations. A failure without a named diagnostic reports the last five non-empty
+Claude Code sends failed Bash calls to `PostToolUseFailure`. A top-level
+`is_interrupt: true` makes the hook exit silently before reading the session
+cache, even if the test runner already printed a named failure.
+Otherwise the script reads the payload's `error` field and checks single test
+commands for zero-defect violations.
+A failure without a named diagnostic reports the last five non-empty
 lines. The failure handler reads the cached phase and changed files without
-recording a tool use. Compound commands such as `npm test && npm run lint` are
-skipped because either step could have failed.
+recording a tool use. For `npm run build && npm test`, `npm test && npm run lint`
+and `npx vitest run && npm run lint`, a failed file in the expected test section
+can trigger a fixed advisory at exit 0. Run the test step separately to confirm
+its exit status. These three chains stay quiet under `unrelated_errors: silent`.
 
 A fourth check, `checkTestScope` (`src/enforcement/test-scope.ts`), runs in
 the **PreToolUse** hook rather than this pipeline: its output is a scoped-run
