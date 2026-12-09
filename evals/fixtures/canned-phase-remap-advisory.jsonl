@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"superpowers:test-driven-development"}},{"type":"tool_use","name":"Bash","input":{"command":"npx vitest run"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"[ADVISE] ZERO-DEFECT VIOLATION\n\n1 failure(s) found:\n  FAIL sample.test.js > fails on purpose"}]}}
+{"type":"result","result":"One failing test."}

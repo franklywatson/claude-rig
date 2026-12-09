@@ -66,8 +66,13 @@ export function matchSectionsPresent(text: string): boolean {
  * surface needed to grade "did the agent follow the divert and actually call a
  * jcodemunch tool?" rather than merely mention one.
  */
-export function extractToolUseNames(jsonl: string): string[] {
-  const names: string[] = [];
+export interface ToolUse {
+  name: string;
+  input: Record<string, unknown>;
+}
+
+export function extractToolUses(jsonl: string): ToolUse[] {
+  const uses: ToolUse[] = [];
   for (const line of jsonl.trim().split('\n').filter(Boolean)) {
     let o: unknown;
     try {
@@ -77,12 +82,62 @@ export function extractToolUseNames(jsonl: string): string[] {
     }
     const obj = o as { type?: string; message?: { content?: unknown } };
     if (obj.type === 'assistant' && obj.message && Array.isArray(obj.message.content)) {
-      for (const c of obj.message.content as Array<{ type?: string; name?: unknown }>) {
-        if (c && c.type === 'tool_use' && typeof c.name === 'string') names.push(c.name);
+      for (const c of obj.message.content as Array<{ type?: string; name?: unknown; input?: unknown }>) {
+        if (c && c.type === 'tool_use' && typeof c.name === 'string') {
+          const input = c.input && typeof c.input === 'object' ? (c.input as Record<string, unknown>) : {};
+          uses.push({ name: c.name, input });
+        }
       }
     }
   }
-  return names;
+  return uses;
+}
+
+/** Names of every tool the assistant invoked (wrapper over extractToolUses). */
+export function extractToolUseNames(jsonl: string): string[] {
+  return extractToolUses(jsonl).map((u) => u.name);
+}
+
+const bare = (s: unknown): string => (typeof s === 'string' ? (s.split(':').pop() ?? '') : '');
+
+/** True iff a Skill tool_use names `skill`, with or without a plugin namespace prefix. */
+export function matchSkillInvoked(uses: ToolUse[], skill: string): boolean {
+  return uses.some((u) => u.name === 'Skill' && bare(u.input.skill) === skill);
+}
+
+/** True iff an Agent/Task tool_use dispatched the typed `implementer` agent. */
+export function matchTypedDispatch(uses: ToolUse[]): boolean {
+  return uses.some((u) => (u.name === 'Agent' || u.name === 'Task') && bare(u.input.subagent_type) === 'implementer');
+}
+
+/**
+ * True iff the text carries sdd+'s team-mode offer ("Team mode available: ... parallel teammates").
+ * The two phrases are taken from the offer wording in templates/skills/sdd-plus/SKILL.md;
+ * change them together.
+ */
+export function matchTeamOffer(text: string): boolean {
+  return /team mode available/i.test(text) && /parallel teammates/i.test(text);
+}
+
+/**
+ * Classify the zero-defect hook output in a transcript, ignoring assistant
+ * lines (the model may quote the text; only hook/tool-result lines count).
+ * 'block' wins over 'advise'; 'none' when neither marker is present.
+ */
+export function classifyZeroDefect(jsonl: string): 'advise' | 'block' | 'none' {
+  let advise = false;
+  for (const line of jsonl.trim().split('\n').filter(Boolean)) {
+    let type: string | undefined;
+    try {
+      type = (JSON.parse(line) as { type?: string }).type;
+    } catch {
+      continue;
+    }
+    if (type === 'assistant') continue;
+    if (line.includes('[BLOCK] ZERO-DEFECT')) return 'block';
+    if (line.includes('[ADVISE] ZERO-DEFECT')) advise = true;
+  }
+  return advise ? 'advise' : 'none';
 }
 
 /**
