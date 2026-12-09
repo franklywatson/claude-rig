@@ -6,9 +6,9 @@
 - Node.js 18+ (22.12+ recommended -- older versions print engine warnings on `npm install`, and the test suite does not start on Node 18)
 - [superpowers](https://github.com/obra/superpowers) -- base skills framework.
   **Required.** Install via the Claude Code plugin marketplace:
-  `/plugin install superpowers@claude-plugins-official`. Every skill in the
-  chain (`brain+`, `plan+`, `tdd+`, `sdd+`, `verify+`, `review+`, `debug+`)
-  wraps a `superpowers:*` skill — without superpowers the chain won't function.
+  `/plugin install superpowers@claude-plugins-official`. Rig's skills
+  (`loop-design`, `gated-plan`, `sdd+`) wrap `superpowers:*` skills, and rig's phase
+  checks key off superpowers' skill names — without superpowers the chain won't function.
   (rig detects it via `~/.claude/plugins/installed_plugins.json`.)
 - A project you want to add guardrails to
 
@@ -63,18 +63,16 @@ This generates:
 | `.claude/hooks/scripts/pre-tool-use.ts` | Tool router -- redirects grep/find/cat to better tools |
 | `.claude/hooks/scripts/post-tool-use.ts` | Enforcement -- stale tests, constitutional, zero-defect |
 | `.claude/hooks/scripts/session-start.ts` | Auto-indexes your project on session start |
-| `.claude/skills/brain-plus/` | Ideation skill |
-| `.claude/skills/brain-plus/references/agent-loops.md` | Signal-stack / maintainer-loop reference |
-| `.claude/skills/plan-plus/` | Planning skill |
-| `.claude/skills/plan-plus/references/agent-loops.md` | Same reference, installed for plan+ |
-| `.claude/skills/tdd-plus/` | Test-driven development skill |
+| `.claude/skills/loop-design/` | Loop-fit assessment and opt-in signal-stack design |
+| `.claude/skills/loop-design/references/agent-loops.md` | Signal-stack / maintainer-loop reference |
+| `.claude/skills/gated-plan/` | Plans whose tasks name gating signals and `Depends on:` edges |
+| `.claude/skills/gated-plan/references/agent-loops.md` | Same reference, installed for gated-plan |
 | `.claude/skills/sdd-plus/` | Subagent-driven plan execution with typed agents |
-| `.claude/skills/verify-plus/` | Verification skill |
-| `.claude/skills/review-plus/` | Code review skill |
-| `.claude/skills/debug-plus/` | Systematic debugging with scout context |
-| `.claude/skills/verify-harness/` | Installation verifier |
 | `.claude/skills/savings/` | Session token savings report |
-| `.claude/skills/investigate/` | Alias for debug+ |
+| `.claude/skills/verify-harness/` | Installation verifier |
+| `.claude/skills/brain-plus/`, `plan-plus/` | Alias stubs pointing to loop-design / gated-plan (removed in the next major release) |
+| `.claude/skills/tdd-plus/`, `verify-plus/`, `review-plus/`, `debug-plus/`, `investigate/` | Deprecated: use the superpowers skills directly (removed in the next major release) |
+| `.claude/.rig-installed.json` | Install record: sha256 of every file rig wrote, used to decide replace vs back up on re-init |
 | `.claude/agents/scout.md` | Cross-repo scout agent |
 | `.claude/agents/code-reviewer.md` | Typed code-quality reviewer (read-only tools) |
 | `.claude/agents/spec-reviewer.md` | Typed spec-compliance reviewer (read-only tools) |
@@ -132,31 +130,35 @@ This runs a 38-point checklist confirming hooks, skills, agents, and config are 
 
 ## Use the skill chain
 
-Skills are invoked as slash commands in Claude Code:
+Rig keeps three skills with rig-unique value, invoked as slash commands:
 
 ```
-/brain+    -> Ideate and gather requirements
-/plan+     -> Create an implementation plan
-/tdd+      -> Write tests, then implement
-/sdd+      -> Execute a plan via typed subagents (implementer -> spec-reviewer -> code-reviewer)
-/verify+   -> Verify the implementation works
-/review+   -> Review code quality
-/debug+    -> Systematic debugging with scout context
-/savings   -> Report token savings from rtk/jcodemunch this session
-/investigate -> Alias for /debug+
+/loop-design -> Design a system that runs unattended: signal stack, optional maintainer agent
+/gated-plan  -> Write a plan whose tasks name gating signals and Depends on: edges
+/sdd+        -> Execute a gated plan via typed subagents (implementer -> spec-reviewer -> code-reviewer)
+/savings     -> Report token savings (tokens, not billed cost) from rtk/jcodemunch this session
 ```
 
-The chain is ordered by convention rather than hard gates: each skill's procedure
-text points to the next phase, and the phase tracker's transition rules carry one
-prerequisite — `/verify+` requires a prior `/tdd+` or `/sdd+` visit. All other
-transitions are free. `/debug+`, `/savings`, and `/investigate` have no
-prerequisites and work from any phase. `/debug+` mandates scout agent context
-harvesting before debugging.
+Each skill opens with a Use when / Don't use when block and hands mismatched
+work to the superpowers skill (`superpowers:brainstorming`, `writing-plans`,
+`executing-plans`). After `superpowers:brainstorming` or `superpowers:writing-plans`
+runs, rig adds a one-line pointer to `loop-design` or `gated-plan`/`sdd+` once per
+session (`rules.workflow.skill_pointers: silent` turns it off).
 
-`/sdd+` is an alternative to `/tdd+` for plans with independent tasks; `/verify+` accepts
-either path. During `/brain+`, projects that fit the agent-loop pattern are offered an
-opt-in signal-stack trajectory (see the agent-loops reference installed into
-`brain-plus/references/`).
+**Deprecated (removed in the next major release):** `/tdd+`, `/verify+`,
+`/review+`, `/debug+` and `/investigate`. Use `superpowers:test-driven-development`,
+`verification-before-completion`, `requesting-code-review` and
+`systematic-debugging` directly; rig's hooks still apply, because
+`test-driven-development` and `executing-plans` enter the `tdd+` phase and
+`subagent-driven-development` enters `sdd+`. `/brain+` and `/plan+` still work as
+alias stubs that point to `/loop-design` and `/gated-plan`.
+
+The chain is ordered by convention rather than hard gates: the phase tracker's
+one prerequisite is that `verify+` requires a prior `tdd+` or `sdd+` visit. `/sdd+`
+is the execution path for plans with independent tasks; its wrap-up runs every
+signal-stack layer's signal and the full suite. During `/loop-design`, projects
+that fit the agent-loop pattern are offered an opt-in signal-stack trajectory
+(see the agent-loops reference installed into `loop-design/references/`).
 
 ## Team mode (experimental)
 
@@ -214,6 +216,7 @@ rules:
     isolation_strategy: auto     # auto | branch | worktree
     team_execution: offer        # offer | auto | never — parallel teammates for independent tasks (needs the experimental agent-teams flag)
     typed_agent_enforcement: advise  # block | advise | silent — during sdd+/review+, steer general-purpose dispatches to typed agents
+    skill_pointers: advise       # advise | silent — pointers to loop-design / gated-plan after superpowers brainstorming / writing-plans (block behaves as advise)
 ```
 
 **Branch discipline (`rules.workflow`):** when you commit or push on a branch
@@ -261,7 +264,8 @@ After each tool use, the post-tool-use hook runs three checks:
 
 1. **Stale tests** -- Did you edit source files without updating tests?
 2. **Constitutional** -- Are there mocks in stack/E2E test files? (mocks are appropriate in unit tests; configurable — set `no_mocks: silent` to disable)
-3. **Zero defect** -- Do the test results show failures? (phase-aware: during `tdd+`/`sdd+` a failing run is the expected RED step, so a block is downgraded to advisory; the block returns in `verify+`)
+3. **Zero defect** -- Do the test results show failures? (phase-aware: during `tdd+`/`sdd+` a failing run is the expected RED step, so a block is downgraded to advisory;
+   the block returns in `verify+`, and in a plain-superpowers session where the phase stays `tdd+` it stays advisory)
 
 Each check returns a violation message or null. Advise-level violations are
 emitted as agent-visible `additionalContext` (the agent sees them next to the
@@ -291,6 +295,13 @@ rig init --force
 ```
 
 This overwrites existing hook and skill templates but preserves your `.harness.yaml` config and any custom settings in `.claude/settings.json`.
+
+`rig init` records a sha256 of every file it writes in `.claude/.rig-installed.json`.
+A rig file that still matches its record is replaced silently. A file you edited,
+or one installed before the record existed, is first renamed to
+`<file>.rig-backup` (then `<file>.rig-backup.1`, `.rig-backup.2`, ...) and
+reported on the console, so customized skills are never lost. This also covers
+the `brain-plus`/`plan-plus` stubs that replace the old skills.
 `rig init` never rewrites an existing `.harness.yaml`; new rule sections added
 in later releases (e.g. `workflow:`) apply via built-in defaults even when
 absent from your file.
@@ -304,14 +315,16 @@ what rig installed:
    `hooks.PreToolUse`, `hooks.PostToolUse`, `hooks.PostToolUseFailure`, and `hooks.SessionStart` that run
    `pre-tool-use.ts`, `post-tool-use.ts`, or `session-start.ts` from
    `.claude/hooks/scripts/`. Leave any other hooks in those arrays in place.
-2. Delete the files rig generated. Hook scripts carry `@rig-generated`;
+2. Delete the files rig generated (and `.claude/.rig-installed.json`, the install
+   record; any `*.rig-backup` files are copies of your own edits, keep or delete as you like). Hook scripts carry `@rig-generated`;
    skills, references, and agents carry `<!-- rig-generated -->`. The marker
    stays after local edits, so save anything you customized first.
 
    | Location | Installed by rig |
    | --- | --- |
    | `.claude/hooks/scripts/` | `pre-tool-use.ts`, `post-tool-use.ts`, `session-start.ts` |
-   | `.claude/skills/` | `brain-plus/`, `plan-plus/`, `tdd-plus/`, `sdd-plus/`, `verify-plus/`, `review-plus/`, `debug-plus/`, `verify-harness/`, `savings/`, `investigate/` |
+   | `.claude/skills/` | `loop-design/`, `gated-plan/`, `sdd-plus/`, `verify-harness/`, `savings/`, and the alias/deprecated `brain-plus/`, `plan-plus/`, `tdd-plus/`, `verify-plus/`, `review-plus/`, `debug-plus/`, `investigate/` |
+   | `.claude/` | `.rig-installed.json` |
    | `.claude/agents/` | `scout.md`, `code-reviewer.md`, `spec-reviewer.md`, `implementer.md` |
 
 3. Remove `.harness.yaml` and any `.harness.yaml.local` you created, the

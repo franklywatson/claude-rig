@@ -366,7 +366,13 @@ describe('skill templates — deprecation lines (release N)', () => {
     expect(desc.startsWith('Deprecated:')).toBe(true);
     expect(desc).toContain(replacement);
     const body = content.split('<!-- rig-generated -->')[1].trim();
-    const firstLine = body.split('\n')[0];
+    // The note is a wrapped blockquote after a markdownlint directive comment (MD041).
+    const firstLine = body
+      .split('\n')
+      .filter((l) => !l.startsWith('<!-- markdownlint-'))
+      .join('\n')
+      .split('\n\n')[0]
+      .replace(/\n> ?/g, ' ');
     expect(firstLine.startsWith('> **Deprecated.**')).toBe(true);
     expect(firstLine).toContain(replacement);
     expect(firstLine).toContain("rig's hooks still apply");
