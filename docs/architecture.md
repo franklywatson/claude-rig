@@ -712,6 +712,15 @@ suppresses the hint; outside a git repo it is a no-op. The same
 Step 1.6). `checkWorktreeSuggestion` remains as a deprecated wrapper over the
 default config.
 
+### Hook load failures
+
+Hooks remain fail-open when rig cannot be imported (exit 0). The session-start
+hook prints one stderr line naming the rig path it tried and also emits it as
+`additionalContext`, so the agent knows routing and enforcement are off. The
+pre/post-tool-use hooks log load and handler errors to stderr only under
+`RIG_DEBUG`. The text lives in the generated hooks, so it reaches a project
+only after re-running `rig init --force`.
+
 ### CLI (`src/cli/`)
 
 `initCommand()` generates hooks, skills, agents, and config from templates via

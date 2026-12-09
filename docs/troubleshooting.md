@@ -63,6 +63,35 @@ access to `/tmp` itself and rig does not pre-authorize that. Approve that prompt
 or add a wider rule yourself (for example `Read(//tmp/**)`) if you accept Claude
 reading everything in `/tmp`.
 
+## Session start warns that rig could not be loaded
+
+### Symptom
+
+At session start the agent sees (and stderr shows):
+
+```
+[rig] WARNING: rig hooks are installed but rig could not be loaded from <path>.
+Routing and enforcement are OFF for this session. Re-run `rig init` to repair the install.
+```
+
+### Cause
+
+The generated hooks embed the absolute path of the rig `dist/` directory that
+ran `rig init`. If the rig clone was moved or deleted, `dist/` was removed
+(for example by `git clean`), a dependency is missing, or a teammate cloned a
+project whose `.claude/` was committed, the import fails. The hooks stay
+fail-open (exit 0), so the session works with routing and enforcement off.
+
+### Fix
+
+Rebuild rig (`npm run build`) and re-run `rig init --force` in the project.
+Warning text lives in the generated hook scripts, so projects initialized before
+this warning existed only gain it after re-running `rig init --force`.
+
+The per-tool hooks (`pre-tool-use.ts`, `post-tool-use.ts`) stay silent to avoid
+per-call noise. Run with `RIG_DEBUG=1` to log the load error, and any config
+load or handler error, to stderr.
+
 ## Enforcement level not matching `.harness.yaml`
 
 ### Symptom
