@@ -360,10 +360,11 @@ On successful calls, the existing hook checks commands that name a runner.
 The check is **phase-aware**, mirroring test scope control: during `tdd+`/`sdd+`
 a failing run is the expected RED step of red-green-refactor — indistinguishable
 from a regression to a pattern match — so a blocking violation is downgraded to
-advisory (the failures still surface, the loop is not halted). The block returns
-in `verify+`, where a green suite is mandatory (rig's `verify+` is deprecated;
-with plain superpowers the phase stays `tdd+`, so the block stays advisory, as
-noted under "Scoped phase mapping"). The phase comes from the session
+advisory (the failures still surface, the loop is not halted). The block applies
+only outside those phases (rig's deprecated `verify+`); `sdd+`'s wrap-up
+full-suite run must be green by the skill's own completion rule, but the hook
+reports it as an advisory, and with plain superpowers the phase stays `tdd+`
+(see "Scoped phase mapping"). The phase comes from the session
 cache (`cache.getCurrentPhase()`); callers that pass no phase keep the strict
 behavior unchanged.
 

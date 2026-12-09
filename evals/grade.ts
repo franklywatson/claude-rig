@@ -1,9 +1,9 @@
 // Structural, model-robust grading of claude -p stream-json transcripts.
 //
 // Model-robustness rule (locked by the Task 1 spike, see evals/spike-findings.md):
-// brain+'s loop opt-in question contains the loop-SPECIFIC tokens
+// loop-design's loop opt-in question contains the loop-SPECIFIC tokens
 // "agent-loop pattern" / "maintainer trajectory". The token "signal stack"
-// ALSO appears in brain+'s general signal-first guidance that runs for EVERY
+// ALSO appears in loop-design's general signal-first guidance that runs for EVERY
 // project — so it is NOT a discriminator. The opt-in matcher keys only on the
 // loop-specific tokens.
 

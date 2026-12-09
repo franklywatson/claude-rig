@@ -40,15 +40,6 @@ captured `stream-json` transcript, and tears down the temp dir and its
 
 Exit code is 0 iff every scenario passed (suitable for a CI gate later).
 
-## Scenarios (v1)
-
-| Scenario | Brief | Invariant |
-| --- | --- | --- |
-| `loop-fit-positive` | headless nightly ATS-scoring service | brain+ **fires** the loop opt-in |
-| `loop-fit-negative` | one-off local CSV-reformatting CLI | brain+ does **not** offer the loop trajectory |
-| `loop-optin-sections` | the positive brief + a scripted "yes" | the design carries the signal-stack, primary/loop-boundary, and autonomy-ceiling sections |
-| `divert-jcodemunch-used` | a fixture TypeScript router the agent is asked to search | the agent **follows the Step 2.5 divert** and calls an `mcp__jcodemunch__` tool to locate the symbol |
-
 The `divert-jcodemunch-used` scenario is the first to scaffold a fixture
 codebase (`scenario.projectFiles` → materialized into the temp project before
 `claude -p`, so session-start auto-indexes it) and the first to grade **tool-use
@@ -64,7 +55,7 @@ divert-jcodemunch-used` (needs local `claude` auth and jcodemunch installed).
   regardless of model — the opt-in question appears / doesn't; the sections
   exist — never model-specific phrasing or a quality score.
 - **Loop-specific tokens.** The opt-in is detected via `agent-loop pattern` /
-  `maintainer trajectory`, **not** `signal stack` (which brain+ emits in its
+  `maintainer trajectory`, **not** `signal stack` (which loop-design emits in its
   general guidance for *every* project, so it is not a discriminator).
 - **Visible output only (with one structural exception).** Grading runs on
   extracted assistant text, dropping thinking blocks — the user sees the offer

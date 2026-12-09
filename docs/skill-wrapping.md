@@ -235,28 +235,9 @@ just `git push` and hope.
 
 ## Scenario 6: Wrapping unwrapped superpowers skills
 
-Rig wraps eight superpowers skills out of the box (the table above). The rest
+Rig wraps the superpowers skills in the table above. The rest
 of the superpowers catalog is available for wrapping with project-specific
 context:
-
-### debug+ (wraps `superpowers:systematic-debugging`)
-
-> Note: The built-in `/investigate` skill already wraps `superpowers:systematic-debugging`
-> with scout context harvesting. Use `debug+` only if you need additional project-specific
-> overlay beyond what `/investigate` provides.
-
-```markdown
-## Phase A: Gather Project Context
-
-1. Load service topology from CLAUDE.md or docs/
-2. Check recent deployments that may correlate with the issue
-3. Pull relevant logs from the project's logging stack
-4. Identify which components are involved (from architecture docs)
-
-## Phase B: Debug (delegate to superpowers:systematic-debugging)
-
-Use the 4-phase systematic process with project context.
-```
 
 ### swarm+ (wraps `superpowers:dispatching-parallel-agents`)
 

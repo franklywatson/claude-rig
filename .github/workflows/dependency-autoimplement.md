@@ -141,8 +141,8 @@ layer that catches that.
      string; update only genuine pins, not unrelated historical
      references).
    - security-update: the manifest/README steps apply ONLY when the
-     vulnerable package is one of the five panel tools in the manifest
-     (rtk, jcodemunch, graphify, headroom, superpowers). Otherwise this is
+     vulnerable package is one of the four panel tools in the manifest
+     (rtk, jcodemunch, graphify, superpowers). Otherwise this is
      a plain package.json / package-lock.json fix — do not touch the
      manifest or README, and do not update fixtures unless the issue names
      them. Re-run `npm audit` (or re-check the alert) and confirm the

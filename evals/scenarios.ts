@@ -1,8 +1,9 @@
-// v1 behavioral eval scenarios. Each drives a headless brain+ run against a
-// fixture brief and asserts a model-robust behavioral invariant.
+// Behavioral eval scenarios. Each drives a headless run (loop-design, sdd+ and
+// others) against a fixture brief and asserts a model-robust behavioral
+// invariant.
 //
-// The prompt deliberately instructs the model to do brain+'s assessment itself
-// without dispatching subagents — this isolates the loop-fit elicitation under
+// The loop-fit prompts deliberately instruct the model to do loop-design's
+// assessment itself without dispatching subagents — this isolates the loop-fit elicitation under
 // test and keeps the headless run reliable (see evals/spike-findings.md).
 
 import type { Scenario } from './types.js';

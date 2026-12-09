@@ -1,4 +1,4 @@
-// Live claude -p driver: scaffold a temp project → rig init → run brain+
+// Live claude -p driver: scaffold a temp project → rig init → run loop-design
 // headlessly → capture stream-json → track artifacts for teardown. Not imported
 // by unit tests (only buildClaudeArgs is pure-tested); exercised via `npm run eval`.
 

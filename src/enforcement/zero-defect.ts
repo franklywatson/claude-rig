@@ -138,7 +138,7 @@ export function classifyFailures(testOutput: string, changedFiles: string[]): Cl
  * Phase-aware: during a scoped-execution phase (tdd+/sdd+), a failing test is
  * the expected RED step of red-green-refactor — indistinguishable from a
  * regression to a pattern match — so blocking is downgraded to advisory. The
- * block returns in verify+ (final verification), where a green suite is
+ * block applies outside scoped phases (e.g. verify+), where a green suite is
  * mandatory. Mirrors checkTestScope's phase gating. currentPhase is omitted by
  * callers that don't track phase, leaving the strict behavior unchanged.
  */

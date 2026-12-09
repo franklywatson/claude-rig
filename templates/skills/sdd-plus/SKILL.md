@@ -10,7 +10,7 @@ user-invocable: true
 # sdd+ — Subagent-Driven Development
 
 Wraps `superpowers:subagent-driven-development`. Requires superpowers to be
-installed. Use `tdd+` (or `superpowers:executing-plans`) instead when tasks are tightly coupled or the plan is
+installed. Use `superpowers:executing-plans` instead when tasks are tightly coupled or the plan is
 small — subagent execution costs more tokens and pays off on independent,
 parallelizable tasks.
 
@@ -118,7 +118,9 @@ backstops this during sdd+ phase).
    superpowers' #2110 full-suite-during-the-loop guidance (since 6.4.1,
    unchanged in 7.0.1) is deliberately declined (see tdd+'s "Deliberate
    divergence" note); the
-   zero-defect block enforces full-suite green once the loop ends. If an
+   wrap-up full-suite run must be green before reporting DONE (the skill's
+   completion rule; in the sdd+ phase the zero-defect hook surfaces failures
+   as an advisory rather than blocking). If an
    implementer's run surfaces a failure in a test it did not author, its
    report must name that failure — the lead routes it to the owning task
    rather than letting it hide until wrap-up.
@@ -154,6 +156,9 @@ backstops this during sdd+ phase).
 2. If the plan defines a signal stack, run every applicable signal-stack
    layer's signal and report each layer's result (pass / diff / drift / trace).
 3. Run the full test suite and show its output; a green suite is the gate.
+   The test-scope advisory will fire on this one full-suite run; that is
+   expected here. In the sdd+ phase the zero-defect hook reports failures as
+   an advisory, not a block, so you must not report DONE on a red suite.
 4. Report per-task status (DONE / DONE_WITH_CONCERNS) with commit SHAs.
 
 ## Skill Chain

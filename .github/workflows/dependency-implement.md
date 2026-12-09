@@ -91,9 +91,9 @@ or subtly wrong, and you are the layer that catches that.
      old version string; update only genuine pins, not unrelated
      historical references).
    - security-update: the manifest/README steps apply ONLY when the
-     vulnerable package is one of the five panel tools in
+     vulnerable package is one of the four panel tools in
      `.github/dependency-versions.json` (rtk, jcodemunch, graphify,
-     headroom, superpowers). Otherwise this is a plain package.json /
+     superpowers). Otherwise this is a plain package.json /
      package-lock.json fix — do not touch the manifest or README, and do
      not update fixtures unless the issue names them.
    - For security-update issues, also verify the fix resolves the
