@@ -1,0 +1,8 @@
+{
+  // Deprecated-skill stubs open with a blockquote deprecation notice (before the H1)
+  // and a long description line, both deliberate.
+  "config": {
+    "MD041": false,
+    "MD013": { "line_length": 260, "code_blocks": false, "tables": false }
+  }
+}

@@ -119,6 +119,11 @@ intercepts `Task`/`Agent` dispatches during `sdd+`/`review+`: a missing or
 `general-purpose` `subagent_type` is steered to a typed agent (advise/block per
 `rules.workflow.typed_agent_enforcement`). superpowers' subagent-driven-development
 is general-purpose-native, so without this gate the typed agents are silently bypassed.
+Because a plain superpowers SDD session now reaches `sdd+` through the phase
+mapping (see Layer 2), the gate sees its general-purpose dispatches too. At
+`advise` it reuses the shared repeat cycle (`cache.shouldAdvise('typed_agent')`:
+first occurrence, then every 10th); `block` stays unconditional, which means
+`block` stops plain superpowers SDD from dispatching general-purpose agents.
 
 ### Python environment detection
 
@@ -235,9 +240,45 @@ agent-visible additionalContext JSON, block-level as exit 2 + stderr
 
 The handler also persists state the PreToolUse hook depends on: source/test
 edits are recorded in the session cache (`addEditedFile`), and `Skill` tool
-invocations of the chain skills (`tdd-plus`, `sdd-plus`, etc.) set the current
-phase (`setPhase`). Hooks run as separate processes, so the session cache is
-the only channel that crosses invocations.
+invocations set the current phase (`setPhase`) through `SKILL_PHASE_MAP`. Hooks
+run as separate processes, so the session cache is the only channel that
+crosses invocations.
+
+**Scoped phase mapping.** The phase is last-write-wins and entering
+`tdd+`/`sdd+` from another phase clears the edit history, and superpowers moves
+between skills constantly (`executing-plans` calls
+`verification-before-completion` after every task; debugging hands back to TDD).
+Mapping every superpowers name would knock a session out of `tdd+` after the
+first task and wipe the history mid-feature. So only the skills that *start
+scoped execution* are mapped, with or without the plugin prefix:
+
+| superpowers skill | phase |
+| --- | --- |
+| `test-driven-development` | `tdd+` |
+| `executing-plans` | `tdd+` |
+| `subagent-driven-development` | `sdd+` |
+
+`brainstorming`, `writing-plans`, `verification-before-completion`,
+`requesting-code-review` and `systematic-debugging` stay unmapped; no check
+reads the `brain+`, `plan+` or `debug+` phases, so mapping them could only break
+a scoped phase. Rig's own names (`loop-design` -> `brain+`, `gated-plan` ->
+`plan+`, and the old `brain-plus` ... `investigate` names) stay in the map
+permanently; internal phase names do not change. Accepted trade-offs: in a
+plain-superpowers session the phase stays `tdd+`, so the zero-defect block is
+downgraded to an advisory for the rest of the session (failures still surface;
+rig's own `sdd+` and `verify+` keep their behavior), and the typed-agent gate
+runs only in `sdd+` there (`requesting-code-review` is unmapped). The mapping
+depends on superpowers' skill names; a contract test reads the installed
+plugin (skipping when absent) and asserts the three mapped names exist.
+
+**Skill pointers.** Superpowers' own handoffs skip rig's skills
+(`brainstorming` ends at `writing-plans`, which hands to superpowers' SDD), so
+after a `Skill` invocation of `superpowers:brainstorming` or
+`superpowers:writing-plans` the handler adds one `additionalContext` line naming
+`loop-design` or `gated-plan`/`sdd+` for the cases they fit. Each fires once per
+session (`cache.shouldAdvise` with a period large enough to make repeats rare),
+changes no phase, and `rules.workflow.skill_pointers` (`advise` | `silent`,
+default `advise`; `block` behaves as `advise`) turns them off.
 
 Claude Code sends failed Bash calls to `PostToolUseFailure`. The same script
 reads the payload's `error` field and checks single test commands for zero-defect
@@ -320,7 +361,9 @@ The check is **phase-aware**, mirroring test scope control: during `tdd+`/`sdd+`
 a failing run is the expected RED step of red-green-refactor — indistinguishable
 from a regression to a pattern match — so a blocking violation is downgraded to
 advisory (the failures still surface, the loop is not halted). The block returns
-in `verify+`, where a green suite is mandatory. The phase comes from the session
+in `verify+`, where a green suite is mandatory (rig's `verify+` is deprecated;
+with plain superpowers the phase stays `tdd+`, so the block stays advisory, as
+noted under "Scoped phase mapping"). The phase comes from the session
 cache (`cache.getCurrentPhase()`); callers that pass no phase keep the strict
 behavior unchanged.
 
@@ -331,6 +374,24 @@ behavior unchanged.
 ## Layer 3: Skill Chain Pipeline
 
 Skills are ordered workflow stages. The `SkillPhaseTracker` enforces valid transitions.
+
+**Slimmed chain (release N).** Rig keeps the skills with rig-unique value:
+`loop-design` (was `brain+`: loop-fit assessment and the opt-in signal-stack /
+maintainer trajectory), `gated-plan` (was `plan+`: signal-stack-first ordering,
+per-task gating signals, `Spec:` pointer, Review Focus section and the
+`Depends on:` independence contract) and `sdd+` (typed dispatch, team mode, and
+the wrap-up that runs every signal-stack layer's signal plus the full suite,
+moved from `verify+`). Each skill body opens with a Use when / Don't use when
+block that hands off to the superpowers skill for mismatched work.
+`brain-plus` and `plan-plus` remain as alias stubs pointing at the new names.
+`tdd+`, `verify+`, `review+`, `debug+` and `investigate` carry a deprecation
+line naming the superpowers skill to use; all seven old directories are removed
+in the next major release. Their overlays are already enforced by hooks (scoped
+runs, zero-defect, stale tests, constitutional rules) or restate the
+superpowers skill. The `debug+` scout-context step has no hook equivalent and
+is dropped; the router's Explore -> scout advisory and the scout agent's own
+description are the remaining routes. The diagram and rules below describe the
+internal phase model, which is unchanged.
 
 ```
 brain+ -> plan+ -> tdd+|sdd+ -> verify+ -> review+
@@ -369,7 +430,7 @@ dispatch: a fresh `implementer` subagent per plan task, followed by
 reviewers have no Edit/Write tools. Where the wrapped superpowers skill says
 "general-purpose", the rig skill dispatches the typed agent with payload-only
 prompts, falling back to general-purpose if the definition is missing.
-`brain+` and `plan+` load `references/agent-loops.md` for the opt-in
+`loop-design` and `gated-plan` load `references/agent-loops.md` for the opt-in
 signal-stack / maintainer-loop trajectory.
 
 When Claude Code's experimental agent-teams feature is detected
@@ -383,7 +444,7 @@ worktree-isolated `implementer` teammates implement unblocked tasks on
 `<plan-branch>-task-N` branches while the session acts as lead — running the
 two-stage spec/code review on each completed branch and merging approved
 branches into the plan branch in dependency order, re-running the suite after
-each merge. The independence contract that gates this is authored in `plan+`
+each merge. The independence contract that gates this is authored in `gated-plan` (`plan+` before the rename)
 (every task's `**Files:**` list exhaustive; `Depends on:` markers for
 order-only coupling). Absent the flag, at `never`, when declined, or with no
 independent pair, `sdd+` uses the sequential dispatch unchanged — the team path
@@ -449,7 +510,7 @@ the hook layer and the prompt layer overlap rather than depend on each other.
 - **Offer.** `sdd+`'s Phase A preflight derives task independence from the
   plan's contract — a task pair is independent when their `**Files:**` lists
   are disjoint and neither carries a `Depends on:` marker (the contract is
-  authored in `plan+`, which requires exhaustive `**Files:**` lists). With two
+  authored in `gated-plan`; superpowers 7.0.2 plans already carry exhaustive `**Files:**` lists, so `Depends on:` is the part only rig adds). With two
   or more pairwise-independent tasks and `team_execution` not `never`: at
   `offer` rig asks once, at `auto` it proceeds silently.
 - **Execute (Phase B-team).** A team named for the plan carries a shared task
@@ -476,10 +537,10 @@ session-cache writes fragment per worktree cwd), so the parallelization
 heuristic is unchanged: read-only agents always parallelizable, implementers
 parallelizable across branches, serialized within a branch or a merge chain.
 
-`debug+` wraps `superpowers:systematic-debugging` with mandatory scout agent
-context harvesting. It maps the affected code area before debugging, ensuring
-the agent has full structural context. Accessible from any phase via `/debug+`.
-`investigate` is a backward-compatible alias for `/debug+`.
+`debug+` (wrapping `superpowers:systematic-debugging` with scout context
+harvesting) and its alias `investigate` are deprecated: invoke
+`superpowers:systematic-debugging` directly. Both stay accessible from any phase
+until removed in the next major release.
 
 `savings` reports rtk and jcodemunch token savings for the current session.
 It has no phase prerequisite and is accessible at any time via `/savings`.
@@ -666,6 +727,17 @@ configured for the project (`headroom-init-claude` hook marker or a localhost
 context-layer compression on its own line — never summed with tool-layer
 savings, which it overlaps at the rtk boundary.
 
+**The Headroom integration is deprecated** (removed in the next major
+release). When Headroom is detected, session start prints one stderr line,
+`[DEPRECATED] rig's Headroom integration will be removed in the next major
+release. Headroom keeps working on its own; see README "Token savings: what
+the evidence says".` (a human-facing summary line, not agent context); the
+headroom `/savings` line adds `integration deprecated`; and its entry is gone
+from `.github/dependency-versions.json` so the watch workflows stop filing
+upgrade issues for it. Every `/savings` line (rtk, jcodemunch, headroom) ends
+with `tokens, not billed cost`. The detection code stays until the removal
+release.
+
 `handleSessionStart()` auto-indexes the project through the detected
 transport, captures a metrics baseline on first session (with `rtk gain`
 schema validation — format drift warns instead of silently zeroing savings),
@@ -747,6 +819,19 @@ the judge is confined to one binary fact on the negative case. Running the
 suite under two models and diffing the reports is the drift check the
 deterministic suite cannot produce.
 
+**Scenarios.** The runner grades every invariant in a scenario (a scenario
+passes when all pass). The original four stay: `loop-fit-positive`,
+`loop-optin-sections` (both name `loop-design`), `loop-fit-negative` (its own
+prompt names no skill; a second invariant asserts `loop-design` is not invoked)
+and the jcodemunch divert. Release N adds `loop-design-reachable` (a fitting
+brief, a prompt that names no skill; asserts `loop-design` is invoked through its
+description or the post-brainstorming pointer — the only measure of whether the
+kept skills get used at all), `sdd-typed-dispatch` (a three-task gated plan with
+two independent tasks; asserts an `implementer` dispatch, and with the
+agent-teams flag set the team-mode offer) and `phase-remap-tdd` (invoking
+`superpowers:test-driven-development` then running a failing test yields an
+advisory, not a block, in the live hook path).
+
 **Deferred (operator-gated):** a nightly, non-gating CI lane with an
 `ANTHROPIC_API_KEY` secret is specified in `evals/README.md` but not built —
 it commits credentials and recurring spend. Until then, run `npm run eval`
@@ -763,13 +848,18 @@ initCommand(options)
      |
 copyTemplate() for each:
   - hooks: pre-tool-use.ts, post-tool-use.ts, session-start.ts
-  - skills (10): brain-plus, plan-plus, tdd-plus, sdd-plus,
-    verify-plus, review-plus, debug-plus, verify-harness,
-    savings, investigate
+  - skills (12): loop-design, gated-plan, sdd-plus, savings,
+    verify-harness, plus the alias stubs brain-plus and plan-plus and the
+    deprecated tdd-plus, verify-plus, review-plus, debug-plus, investigate
   - agents (4): scout.md, code-reviewer.md, spec-reviewer.md,
     implementer.md
   - references: agent-loops.md installed into
-    skills/brain-plus/references/ and skills/plan-plus/references/
+    skills/loop-design/references/ and skills/gated-plan/references/
+     |
+Install record (.claude/.rig-installed.json): sha256 of every file written.
+  Unchanged since install -> replaced silently. Edited, or installed before
+  the record existed -> renamed to <file>.rig-backup (then .rig-backup.1,
+  .2, ...) and reported. Applies to the brain-plus/plan-plus stubs too.
      |
 renderTemplate() replaces {{VAR}} placeholders
      |
@@ -821,7 +911,8 @@ Key design decisions:
   jcodemunch/scout on the first occurrence per intent type, then suppresses
   repeats — but re-advises on every 10th suppressed occurrence
   (`SessionCache.shouldAdvise()`; calls 1, 11, 21, ... advise). Branch-discipline
-  advisories follow the same cycle. An ignored advisory therefore resurfaces
+  advisories, the typed-agent advisory and the skill pointers follow the same
+  cycle (skill pointers use a very large period, so they fire once per session). An ignored advisory therefore resurfaces
   periodically instead of disappearing for the session, at the cost of the
   agent occasionally seeing a reminder it has already dismissed. The cycle
   length is fixed (not configurable). For deterministic routing (demos, strict

@@ -1,7 +1,7 @@
 # Skill Wrapping
 
-Rig's skill chain (`brain+` -> `plan+` -> `tdd+` -> `verify+` -> `review+`) works
-by **wrapping** [superpowers](https://github.com/obra/superpowers) skills. Each
+Rig's skills (`loop-design`, `gated-plan` and `sdd+`; `tdd+`, `verify+`,
+`review+`, `debug+` and `investigate` are deprecated) work by **wrapping** [superpowers](https://github.com/obra/superpowers) skills. Each
 rig skill adds project-specific enforcement on top of a generic superpowers
 workflow.
 
@@ -21,7 +21,7 @@ Every wrapped skill follows three phases:
    (stale tests, no-mock enforcement, evidence standards)
 
 ```
-brain+                           superpowers:brainstorming
+loop-design                      superpowers:brainstorming
   |  (pre-process)                   |
   |  scout agent maps codebase        |
   |  load constitutional rules        |
@@ -41,10 +41,10 @@ brain+                           superpowers:brainstorming
 | ----------------- | ------------------ | ---------------- |
 | `brainstorming` | Design exploration | Scout-harvested context, constitutional rules, stack-first constraints |
 | `writing-plans` | Task breakdown | Mock policy per task, test strategy, evidence criteria |
-| `test-driven-development` | RED-GREEN-REFACTOR | No-mock enforcement, stale test detection, scoped runs |
-| `verification-before-completion` | Completeness check | Full suite unlocked, spec drift detection, evidence standards |
-| `requesting-code-review` | Code quality review | Two-stage review (spec + quality), constitutional checklist, typed code-reviewer/spec-reviewer agent dispatch (tool-scoped, no file edits) |
-| `systematic-debugging` | Structured debugging | Scout-harvested context, no phase prerequisite |
+| `test-driven-development` | RED-GREEN-REFACTOR | `tdd+` is deprecated (removed next major); the hooks apply directly, since this skill enters the `tdd+` phase |
+| `verification-before-completion` | Completeness check | `verify+` is deprecated (removed next major); the per-layer signal check moved into `sdd+`'s wrap-up |
+| `requesting-code-review` | Code quality review | `review+` is deprecated (removed next major); `sdd+` runs the typed two-stage review per task |
+| `systematic-debugging` | Structured debugging | `debug+` and `investigate` are deprecated (removed next major); the scout step is dropped |
 | `subagent-driven-development` | Per-task subagent execution | Typed implementer/spec-reviewer/code-reviewer dispatch via `sdd+`, enforcement rules in each agent's system prompt, signal-stack gating, team-mode parallel execution of independent tasks (experimental agent-teams) |
 | `using-git-worktrees` | Workspace isolation | Config-gated, strategy-aware advisory (`rules.workflow`): rig recommends worktree vs branch from tree state and plan context |
 
@@ -55,7 +55,10 @@ agent).
 
 ## Scenario 1: Security-hardened brainstorming
 
-A fintech project adds threat modeling as a mandatory design step inside `brain+`:
+A fintech project adds threat modeling as a mandatory design step inside its own
+`brain+`-style skill (rig's own `brain+` is now an alias stub for `loop-design`, so
+name yours something else). If you instead edit a rig-shipped skill, `rig init`
+backs it up to `<file>.rig-backup` before replacing it on re-init.
 
 ```markdown
 ---

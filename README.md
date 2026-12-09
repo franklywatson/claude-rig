@@ -7,8 +7,7 @@
 A cockpit for your [Claude Code](https://claude.ai/code) tooling stack.
 [rtk](https://github.com/rtk-ai/rtk),
 [jcodemunch](https://github.com/jgravelle/jcodemunch-mcp),
-[graphify](https://github.com/Graphify-Labs/graphify),
-[Headroom](https://github.com/chopratejas/headroom), and
+[graphify](https://github.com/Graphify-Labs/graphify), and
 [superpowers](https://github.com/obra/superpowers) are each excellent
 instruments on their own — rig is the panel that wires whichever of them you
 have installed into one place, with plug-and-play detection, programmatic
@@ -17,8 +16,8 @@ routing, and a single pane of visibility.
 ## The cockpit
 
 Each tool in the stack answers one question well: rtk (cheap shell output),
-jcodemunch (what exists in the code), graphify (how it connects), Headroom
-(context compression), superpowers (process discipline). Run them separately
+jcodemunch (what exists in the code), graphify (how it connects), superpowers
+(process discipline). Run them separately
 and you carry the integration burden — remembering which is installed, which
 to reach for, and what each is saving you. Rig carries it instead:
 
@@ -32,7 +31,7 @@ to reach for, and what each is saving you. Rig carries it instead:
 - **Routing, not memory** — PreToolUse hooks steer every operation to the best
   instrument available right now. You never have to remember the stack exists.
 - **One pane of glass** — `/savings` reports every layer side by side (tool
-  layer, context layer, graph stats) without double-counting;
+  layer, graph stats), each line labeled "tokens, not billed cost";
   `/verify-harness` is a 38-point preflight check; session start prints the
   panel status every time you sit down.
 
@@ -50,8 +49,10 @@ Rig installs the cockpit into a Claude Code project:
   and zero-defect status (with pre-existing failure classification); a PreToolUse test-scope check redirects full-suite runs
   to scoped tests during `tdd+`/`sdd+`, and configurable branch/PR discipline with worktree-aware isolation advice guards
   commits on protected branches. Advisories reach the agent as `additionalContext`; blocks exit 2
-- **Skill Chain** -- ordered workflow skills: `brain+` -> `plan+` -> `tdd+` -> `verify+` -> `review+`, plus standalone `investigate` and `savings`,
-  and `sdd+` for subagent-driven plan execution via typed agents (`code-reviewer`, `spec-reviewer`, `implementer`) installed into `.claude/agents/`
+- **Skill Chain** -- three skills with rig-unique value: `loop-design` (opt-in signal-stack design),
+  `gated-plan` (plans whose tasks name their gates and dependencies) and `sdd+` (execution via typed agents:
+  `code-reviewer`, `spec-reviewer`, `implementer`, installed into `.claude/agents/`), plus `savings`.
+  Scoped execution phases are tracked from superpowers' own skills, so the hooks apply in plain superpowers sessions too
 - **Scout Agent** -- cross-repo indexing agent that builds a typed `CodebaseMap`
   for context injection, enriched with graphify relationship data (god nodes,
   module communities, dependency paths) when available
@@ -64,25 +65,42 @@ Rig installs the cockpit into a Claude Code project:
 ## Rig vs plain superpowers
 
 [superpowers](https://github.com/obra/superpowers) provides the process
-discipline: brainstorming, planning, TDD, verification, review. Rig keeps all
-of it — every chain skill delegates to its superpowers counterpart — and
-upgrades the three places where process text alone can't reach:
+discipline: brainstorming, planning, TDD, verification, review. The process is
+superpowers'; rig adds what process text alone can't reach:
 
 | | plain superpowers | superpowers through rig |
 | --- | --- | --- |
 | **Enforcement** | Persuasive skill text the agent can rationalize around | PreToolUse/PostToolUse hooks that programmatically block or advise (`.harness.yaml`) |
 | **Subagents** | Every implementer and reviewer dispatched as a general-purpose agent; role and discipline ride inside the prompt | Typed agents in `.claude/agents/`: tool-scoped (reviewers carry no Edit/Write tools), enforcement rules in their system prompt, named in the UI, backstop-calibrated turn budgets with partial-status resumption, worktree-isolated implementers, and team-mode execution of independent plan tasks as parallel teammates when Claude Code's experimental agent-teams feature is detected (see [architecture.md "Subagent operations"](docs/architecture.md#subagent-operations)) |
-| **Trajectory** | The skill chain ends at merge | Opt-in agent-loop trajectory: `brain+`/`plan+` can design a layered signal stack so the system self-assembles gate-by-gate and hands off to an always-on maintainer agent |
+| **Trajectory** | The skill chain ends at merge | Opt-in agent-loop trajectory: `loop-design` designs a layered signal stack, `gated-plan` orders the plan signal-stack-first with per-task gates, and `sdd+` executes it gate-by-gate, handing off to an always-on maintainer agent |
 
-The result: the same superpowers workflows, but the review chain is
-structural instead of persuasive, and projects that fit can graduate from
-"built and merged" to "self-assembling and self-maintaining".
+superpowers' scoped-execution skills drive rig's phase checks directly:
+invoking `superpowers:test-driven-development` or `superpowers:executing-plans`
+enters the `tdd+` phase, and `superpowers:subagent-driven-development` enters
+`sdd+`, so scoped-run advice and the zero-defect downgrade apply without any
+rig skill. Only those three are mapped; `brainstorming`, `writing-plans`,
+`verification-before-completion`, `requesting-code-review` and
+`systematic-debugging` leave the phase alone. The trade-off is that the phase
+stays `tdd+` once entered, so in a plain-superpowers session the zero-defect
+block stays an advisory for the rest of the session, including final
+verification: failures still surface, they just do not halt. The typed-agent
+gate sees superpowers SDD's general-purpose dispatches too; at the default
+`advise` it repeats rarely (first occurrence, then every 10th), and
+`typed_agent_enforcement: block` stops plain superpowers SDD from dispatching
+general-purpose agents at all.
+
+Rig also points the way to its own skills: after `superpowers:brainstorming` or
+`superpowers:writing-plans` runs, the PostToolUse hook adds one line of
+`additionalContext` (once per session) naming `loop-design` or
+`gated-plan`/`sdd+` for the cases they fit. These are pointers, not phase
+changes; `rules.workflow.skill_pointers` (`advise` | `silent`; `block` behaves as
+`advise`) turns them off.
 
 ## Requirements
 
 - [Claude Code](https://claude.ai/code) CLI
 - Node.js 18+ (22.12+ recommended -- older versions print engine warnings on `npm install`, and the test suite does not start on Node 18)
-- [superpowers](https://github.com/obra/superpowers) -- base skills framework (required; all skill chain skills wrap `superpowers:*` skills)
+- [superpowers](https://github.com/obra/superpowers) -- base skills framework (required; rig's skills wrap `superpowers:*` skills and its phase checks key off their names)
 - [rtk](https://github.com/rtk-ai/rtk) -- token-optimized command proxy (strongly recommended; tool router redirects `grep`/`find`/`cat` through rtk when available)
 - [jcodemunch](https://github.com/jgravelle/jcodemunch-mcp) -- indexed code search MCP server
   (strongly recommended; powers the scout agent and tool router fallback). Detected via PATH or,
@@ -93,52 +111,58 @@ structural instead of persuasive, and projects that fit can graduate from
   module communities, and dependency path queries that complement jcodemunch's
   symbol search)
 
-### Using rig with Headroom
+## Token savings: what the evidence says
 
-[Headroom](https://github.com/chopratejas/headroom) is a context-compression proxy that
-sits between the agent and the LLM API. It is **complementary** to rig -- the two operate
-at different stages of the token pipeline and can run in the same project:
+rig reports **tokens, not billed cost**: every `/savings` line says so. The
+reason is that fewer tokens is not the same as a smaller bill or better
+results, and published work on this class of tool agrees:
 
-| | rig | Headroom |
-| --- | --- | --- |
-| Layer | Tool calls (PreToolUse/PostToolUse hooks) | API payloads (local proxy via `ANTHROPIC_BASE_URL`) |
-| Saves tokens by | Routing to cheaper tools *before* output is produced | Compressing context *after* it exists, before the API |
-| Also provides | Enforcement, skill chain, scout agent | Conversation compression, KV-cache alignment, memory |
+| Study | Finding relevant to rig |
+| --- | --- |
+| Weinberger & Hozez, *Token Reduction Is Not Cost Reduction*, arXiv:2607.12161 (2026) | Against an unmodified Claude Code baseline, the most aggressive tool-output compression cut delivered tokens by 38.4% but raised billed cost by 6.8%. Token reduction and cost reduction were weakly correlated (r = 0.15). Cache creation and reads dominate input cost. Aggressive compression lowered patch success on a SWE-bench Go subset. |
+| Satish et al., *Beyond Token Savings: A Systematic Study of Context Compression in LLM Agents*, arXiv:2609.32961 (2026) | About 35k runs of 65 policies: saving tokens did not reliably reduce latency or estimated input cost. Rewriting history invalidates the cached prefix. On Terminal-Bench, 11 of 12 policies lost 5–13 points and runs took 1.2–1.8× as long. (Open-weight models, one harness, estimated cost.) |
+| Lindenbauer et al., *The Complexity Trap*, arXiv:2508.21433 (NeurIPS 2025 DL4C workshop) | Simply masking old observations matched LLM summarization on SWE-bench Verified at lower cost. Summarization produced longer trajectories (e.g. 52 vs 44 turns), offsetting its savings. |
 
-**The one conflict to avoid:** `headroom wrap claude` can install rtk's own
+The common thread: with prompt caching, most input spend is cache reads, so
+fewer tokens does not reliably mean a smaller bill. None of these studies names
+Headroom or rtk; they measure this class of tool (tool-output compression is
+rtk's layer as much as anyone's). Our reading is mostly from the abstracts, and
+one study uses open-weight models with estimated cost, so treat them as
+evidence about the class, not as findings about any one tool.
+
+That includes rtk and jcodemunch, which rig keeps. Rig's own replay benchmark
+(`bench/tool-layer`) found rtk saves about 12% of capped context on simple
+commands, with a median per-command ratio of 1.00, so the headline numbers
+`/savings` prints are an upper bound on what you will notice.
+
+**Why Headroom specifically is deprecated.** Headroom keeps working on its own
+as a proxy; rig only detects it and echoes its stats. It rewrites earlier
+context, which is the mechanism the studies above tie to prompt-cache
+invalidation. And keeping the integration current is costly (the manifest notes
+and the watch workflows track every release) for one line in `/savings`. In
+this release session start prints a `[DEPRECATED]` line when Headroom is
+detected, the `/savings` headroom line says `integration deprecated`, and the
+manifest entry is gone (so Headroom no longer appears in the "Tested against"
+line). The integration is removed in the next major release.
+
+**One conflict to keep avoiding:** `headroom wrap claude` can install rtk's own
 *global* Bash-rewriting PreToolUse hook (when run with `--rtk` or `HEADROOM_RTK=1`),
 stacking a second rewriter on rig's project-level routing. Plain `wrap claude`
 does not enable rtk by default — but if you opt in, rig's session-start warns
 when the redundant global hook is present (remove with `rtk init --uninstall -g`).
 
-**Recommendation:** let rig own the tool-routing seam and Headroom own the
-compression seam:
-
-- Trial per-invocation with `headroom wrap claude` (rtk stays off unless you pass `--rtk`), or
-- Install durably with `headroom init claude`, which configures only the proxy and does not touch rtk.
-
-Since headroom 0.37.0, concurrent `wrap` sessions no longer clobber each other's
-`.claude/settings.local.json` ([headroom#3232](https://github.com/headroomlabs-ai/headroom/issues/3232)),
-so trialing `wrap claude` alongside another session is safe.
-
-Rig detects Headroom automatically: when the proxy is configured for a project
-(`headroom init claude` hook marker or a localhost `ANTHROPIC_BASE_URL` in any
-settings scope), session start reports it and `/savings` pulls in `headroom perf`
-data as a separate **context layer** line:
-
 ```
 [rig] Session Savings
-  rtk: 1.2M saved (42 calls, +340K this session)
-  jcodemunch: 85K saved (23 queries, 150M total all-time)
-  headroom: 40K saved (context layer — 42 requests, 40% compression, 78% cache hits; not summed with tool-layer savings)
+  rtk: 1.2M saved (42 calls, +340K this session, tokens, not billed cost)
+  jcodemunch: 85K saved (23 queries, 150M total all-time, tokens, not billed cost)
+  headroom: 40K saved (context layer — 42 requests, 40% compression, 78% cache hits; not summed with tool-layer savings; integration deprecated, tokens, not billed cost)
   graphify: 913 nodes, 1349 edges, 62 communities (100% EXTRACTED, 0% INFERRED, 0% AMBIGUOUS)
   superpowers: installed (v7.0.0)
 ```
 
-`/savings` reports every layer it detects side by side — rtk and jcodemunch on
-the tool layer, headroom on the context layer, and graphify's graph stats. The
-tool and context layers overlap at the rtk boundary, so rig reports them side
-by side and never adds them together.
+The headroom line appears only when Headroom is detected. Tool and context
+layers overlap at the rtk boundary, so rig reports them side by side and never
+adds them together.
 
 ## Quick start
 
@@ -212,8 +236,8 @@ The deny list is always applied regardless of the flag.
 | (router)   | (enforce)  | (auto-index)            |
 +------------+------------+-------------------------+
 |               Skill Chain Pipeline                |
-|  brain+ -> plan+ -> tdd+|sdd+ -> verify+ -> rev+  |
-|                debug+ (any phase)                 |
+|  loop-design -> gated-plan -> sdd+ (+ savings)    |
+|  superpowers TDD / executing-plans map to tdd+    |
 +---------------------------------------------------+
 |                    Scout Agent                    |
 |     (CodebaseMap + GraphContext + cross-repo)     |
@@ -254,6 +278,7 @@ rules:
     isolation_strategy: auto   # auto | branch | worktree — auto picks worktree when the tree is dirty
     team_execution: offer      # offer | auto | never — parallel teammates for independent tasks (needs experimental agent-teams)
     typed_agent_enforcement: advise  # block | advise | silent — during sdd+/review+, steer general-purpose dispatches to typed agents
+    skill_pointers: advise     # advise | silent — one-line pointers to loop-design / gated-plan after superpowers brainstorming / writing-plans (block behaves as advise)
 ```
 
 Each enforcement rule can be `block` (hook exits nonzero), `advise` (advisory
@@ -268,26 +293,31 @@ without touching the shared config.
 
 ## Skill chain
 
-| Skill | Purpose | Wraps |
-| ----- | ------- | ----- |
-| `brain+` | Ideation and requirements | `superpowers:brainstorming` |
-| `plan+` | Implementation planning | `superpowers:writing-plans` |
-| `tdd+` | Test-driven development | `superpowers:test-driven-development` |
-| `sdd+` | Subagent-driven plan execution (typed implementer/reviewer agents) | `superpowers:subagent-driven-development` |
-| `verify+` | Implementation verification | `superpowers:verification-before-completion` |
-| `review+` | Code review | `superpowers:requesting-code-review` |
-| `debug+` | Systematic debugging | `superpowers:systematic-debugging` |
+| Skill | Use when | Wraps |
+| ----- | -------- | ----- |
+| `loop-design` | Designing a system that runs without a person driving it: scheduled or headless jobs, third-party APIs, model components, months-long operation. Adds a signal-stack design and an optional maintainer agent. Not for libraries, one-off scripts, UI apps or ordinary feature work (use `superpowers:brainstorming`) | `superpowers:brainstorming` |
+| `gated-plan` | Writing a plan that subagents will execute, especially with independent tasks, or after a `loop-design` design. Each task names a gating signal and `Depends on:` edges. Not for small or inline plans (use `superpowers:writing-plans`) | `superpowers:writing-plans` |
+| `sdd+` | Executing a gated plan with 3+ tasks via typed agents (implementer -> spec-reviewer -> code-reviewer); runs independent tasks in parallel when agent-teams is on; wrap-up runs every signal-stack layer's signal and the full suite. Not for small or tightly coupled plans (use `superpowers:executing-plans`) | `superpowers:subagent-driven-development` |
 | `savings` | Session token savings report | -- |
-| `investigate` | Alias for `debug+` | -- |
 
-The chain is ordered by convention, with one tracked gate: `verify+` requires a
-prior `tdd+` or `sdd+` visit; every other transition is free (`review+` and
-`debug+` work from any phase). The ordering is carried by each skill's
-procedure text plus the phase tracker's transition rules — no hook blocks an
-out-of-order skill invocation. `sdd+` is a peer of `tdd+` for plans with
-independent tasks -- it executes each task via typed subagents (implementer ->
-spec-reviewer -> code-reviewer). `debug+`, `savings`, and `investigate` are
-standalone (no phase prerequisite). `debug+` mandates scout context harvesting.
+**Aliases and deprecations (release N).** `brain+` and `plan+` are alias stubs
+that point to `loop-design` and `gated-plan`. Five skills are deprecated and
+removed in the next major release; use the superpowers skill directly (rig's
+hooks still apply):
+
+| Deprecated | Use instead |
+| ---------- | ----------- |
+| `tdd+` | `superpowers:test-driven-development` |
+| `verify+` | `superpowers:verification-before-completion` (the per-layer signal check now lives in `sdd+`'s wrap-up) |
+| `review+` | `superpowers:requesting-code-review` |
+| `debug+` | `superpowers:systematic-debugging` |
+| `investigate` | `superpowers:systematic-debugging` |
+
+The old names keep working in the phase tracker permanently, so projects that
+never re-run `rig init` keep their phases. `verify+` still requires a prior
+`tdd+` or `sdd+` visit; every other transition is free, and no hook blocks an
+out-of-order skill invocation. See
+[docs/architecture.md](docs/architecture.md#layer-3-skill-chain-pipeline).
 
 ## What gets installed
 
@@ -299,21 +329,24 @@ standalone (no phase prerequisite). `debug+` mandates scout context harvesting.
       pre-tool-use.ts    # Tool router
       post-tool-use.ts   # Enforcement pipeline
       session-start.ts   # Auto-indexing
+  .rig-installed.json    # sha256 of every file rig wrote (replace vs back up)
   skills/
-    brain-plus/          # brain+ skill
+    loop-design/         # loop-design skill
       references/
         agent-loops.md   # Signal-stack / maintainer-loop design vocabulary
-    plan-plus/           # plan+ skill
+    gated-plan/          # gated-plan skill
       references/
-        agent-loops.md   # Same reference, installed for plan+
-    tdd-plus/            # tdd+ skill
+        agent-loops.md   # Same reference, installed for gated-plan
     sdd-plus/            # sdd+ skill (typed subagent execution)
-    verify-plus/         # verify+ skill
-    review-plus/         # review+ skill
-    debug-plus/          # debug+ skill (systematic debugging)
+    brain-plus/          # alias stub -> loop-design (removed next major)
+    plan-plus/           # alias stub -> gated-plan (removed next major)
+    tdd-plus/            # deprecated, removed next major
+    verify-plus/         # deprecated, removed next major
+    review-plus/         # deprecated, removed next major
+    debug-plus/          # deprecated, removed next major
+    investigate/         # deprecated, removed next major
     verify-harness/      # Installation verifier
     savings/             # Session savings report
-    investigate/         # Alias for debug+
   agents/
     scout.md             # Cross-repo scout agent
     code-reviewer.md     # Typed code-quality reviewer (read-only)
@@ -321,6 +354,12 @@ standalone (no phase prerequisite). `debug+` mandates scout context harvesting.
     implementer.md       # Typed task implementer
 .harness.yaml            # Enforcement configuration (project root)
 ```
+
+`rig init` records a hash of every file it writes in `.claude/.rig-installed.json`.
+On re-init, a file unchanged since install is replaced silently; a file you
+edited (or one installed before the record existed) is first renamed to
+`<file>.rig-backup` (then `.rig-backup.1`, `.2`, ...) and reported. Customized
+skills are never lost.
 
 ## Development
 
@@ -335,7 +374,7 @@ npm run sync:versions  # regenerate README "Tested against" line from .github/de
 
 ### Dependency automation
 
-rig's own panel-tool dependencies (rtk, jcodemunch, graphify, headroom,
+rig's own panel-tool dependencies (rtk, jcodemunch, graphify,
 superpowers) are watched by two [GitHub Agentic
 Workflows](https://github.github.com/gh-aw/) (gh-aw):
 `dependency-watch` (weekly — probes upstream releases against the
@@ -401,10 +440,10 @@ intercepts shell commands, the enforcement pipeline runs after edits, and
 ## Loop-centric development
 
 Beyond shipping features, rig can steer a project toward a **self-assembling,
-self-maintaining trajectory**: design a layered signal stack during `brain+`,
-order the plan signal-stack-first in `plan+`, execute gate-by-gate with `sdd+`,
+self-maintaining trajectory**: design a layered signal stack with `loop-design`,
+order the plan signal-stack-first in `gated-plan`, execute gate-by-gate with `sdd+`,
 and hand the finished system to an always-on maintainer agent. Strictly opt-in
-— `brain+` only offers it when the project fits. See
+— `loop-design` only offers it when the project fits. See
 [docs/agent-loops.md](docs/agent-loops.md) for the full model.
 
 ## Extending rig
@@ -413,8 +452,8 @@ Rig is designed to be extended. Add custom enforcement checks (secrets scanning,
 version pinning, log level enforcement), new skills, or additional config rules.
 See [docs/extending.md](docs/extending.md) for patterns and examples.
 
-The skill chain wraps [superpowers](https://github.com/obra/superpowers) skills
-with project-specific enforcement -- threat modeling in brainstorming,
+You can wrap [superpowers](https://github.com/obra/superpowers) skills
+with project-specific enforcement of your own -- threat modeling in brainstorming,
 compliance in planning, latency budgets in TDD, security checklists in review.
 See [docs/skill-wrapping.md](docs/skill-wrapping.md) for the wrapping pattern
 and domain-specific scenarios.
@@ -425,7 +464,6 @@ and domain-specific scenarios.
 - [superpowers](https://github.com/obra/superpowers) -- Base skills framework that the skill chain wraps
 - [rtk](https://github.com/rtk-ai/rtk) -- CLI proxy that reduces LLM token consumption by 60-90% on common dev commands
 - [graphify](https://github.com/Graphify-Labs/graphify) -- Knowledge graph builder for relationship-aware code exploration
-- [headroom](https://github.com/headroomlabs-ai/headroom) -- Compress tool outputs, logs, files, and RAG chunks before they reach the LLM
 
 ## License
 
