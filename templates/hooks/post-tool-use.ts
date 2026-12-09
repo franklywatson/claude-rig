@@ -30,8 +30,9 @@ import { execSync } from 'node:child_process';
     SessionCache = cache.SessionCache;
     const config = await import('{{RIG_DIST_PATH}}/config.js');
     loadConfig = config.loadConfig;
-  } catch {
-    // rig dist not available — exit cleanly
+  } catch (err) {
+    // rig dist not available — exit cleanly (silent unless debugging)
+    if (process.env.RIG_DEBUG) console.error('[rig] post-tool-use: could not load rig from {{RIG_DIST_PATH}}:', err);
     process.exit(0);
   }
 
@@ -83,8 +84,9 @@ import { execSync } from 'node:child_process';
       }));
     }
     process.exit(0);
-  }).catch(() => {
-    // Config load failed — exit cleanly
+  }).catch((err: unknown) => {
+    // Config load or handler failed — exit cleanly
+    if (process.env.RIG_DEBUG) console.error('[rig] post-tool-use: config load or handler error:', err);
     process.exit(0);
   });
 })();
