@@ -1,6 +1,9 @@
 import { FileTracker } from './file-tracker.js';
 import type { EnforcementViolation, HarnessConfig } from '../types.js';
 
+/** Maximum files listed individually in the advisory. */
+export const STALE_LIST_CAP = 5;
+
 /**
  * Check if source files were edited without corresponding test file updates.
  * Returns null if no stale tests detected, or a violation carrying its level.
@@ -17,17 +20,23 @@ export function checkStaleTests(tracker: FileTracker, config: HarnessConfig): En
   const prefix = level === 'block' ? '[BLOCK]' : '[ADVISE]';
   const currentTurn = stale.reduce((max, s) => Math.max(max, s.turn), 0);
 
+  // One entry per file (its most recent edit), newest first, capped.
+  const latest = new Map<string, number>();
+  for (const edit of stale) latest.set(edit.file, Math.max(latest.get(edit.file) ?? 0, edit.turn));
+  const files = [...latest.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
   const lines = [
     `${prefix} STALE TEST WARNING`,
     '',
     'The following source files were modified without updating their tests:',
   ];
 
-  for (const edit of stale) {
-    const turnsAgo = currentTurn - edit.turn + 1;
+  for (const [file, turn] of files.slice(0, STALE_LIST_CAP)) {
+    const turnsAgo = currentTurn - turn + 1;
     const turnsLabel = turnsAgo === 1 ? '1 turn ago' : `${turnsAgo} turns ago`;
-    lines.push(`  - ${edit.file} (edited ${turnsLabel})`);
+    lines.push(`  - ${file} (edited ${turnsLabel})`);
   }
+  if (files.length > STALE_LIST_CAP) lines.push(`  - …and ${files.length - STALE_LIST_CAP} more`);
 
   lines.push('');
   lines.push('These test passes may be false positives — the tests still validate old behavior.');

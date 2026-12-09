@@ -12,6 +12,9 @@ const TEST_PATTERNS = [
   /(^|\/)conftest\.py$/,
 ];
 
+/** Extensions that count as source code; everything else (text, data, dotfiles, lockfiles) is 'other'. */
+const CODE_EXTENSIONS = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|rb|php|cs|swift|c|h|cc|cpp|hpp|sh|vue|svelte)$/;
+
 const FIXTURE_PATTERNS = [
   /\/fixtures?\//,
   /\/docs?\//,
@@ -27,6 +30,7 @@ export class FileTracker {
 
   classifyFile(filePath: string): 'source' | 'test' | 'other' {
     if (FIXTURE_PATTERNS.some(p => p.test(filePath))) return 'other';
+    if (!CODE_EXTENSIONS.test(filePath)) return 'other';
     if (TEST_PATTERNS.some(p => p.test(filePath))) return 'test';
     return 'source';
   }

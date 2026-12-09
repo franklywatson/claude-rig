@@ -32,6 +32,26 @@ describe('checkStaleTests', () => {
     expect(result?.message).not.toContain('src/router/resolver.ts');
   });
 
+  it('lists each file once with its most recent edit turn', () => {
+    tracker.recordEdit('src/a.ts');
+    tracker.nextTurn();
+    tracker.recordEdit('src/a.ts');
+    tracker.nextTurn();
+    tracker.recordEdit('src/b.ts');
+    tracker.nextTurn();
+    const message = checkStaleTests(tracker, config)?.message ?? '';
+    expect(message.match(/src\/a\.ts/g)).toHaveLength(1);
+    expect(message).toContain('src/a.ts (edited 2 turns ago)');
+  });
+
+  it('caps the list at 5 files and reports the remainder', () => {
+    for (let i = 0; i < 8; i++) tracker.recordEdit(`src/f${i}.ts`);
+    tracker.nextTurn();
+    const message = checkStaleTests(tracker, config)?.message ?? '';
+    expect(message.match(/^ {2}- src\//gm)).toHaveLength(5);
+    expect(message).toContain('…and 3 more');
+  });
+
   it('returns null at silent enforcement even when sources are stale', () => {
     config.rules.stale_tests = { enforcement: 'silent', grace_period: 0 };
     tracker.recordEdit('src/router/rules.ts');

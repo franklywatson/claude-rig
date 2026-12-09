@@ -276,6 +276,17 @@ grace period, source edits without corresponding test edits trigger a warning.
 The source's creation turn is exempt -- you don't get flagged for the edit you
 just made.
 
+**Scoping, dedupe and cap:** only files inside the project root (the hook's
+cwd) are recorded, and not files inside a nested worktree or repository -- a
+path under `.worktrees/` or `.claude/worktrees/`, or below any directory
+between the file and the root that contains a `.git` entry
+(`src/enforcement/project-scope.ts`; the existence probe is injectable). Only
+code files classify as source: text, markdown, JSON, YAML, dotfiles and lockfiles
+are never tracked. The advisory lists each file once, with its most recent edit
+turn, newest first, capped at 5 files followed by `…and N more`. The
+`staleSetKey` suppression is unchanged: the advisory re-emits only when the
+deduplicated stale set changes.
+
 **Turn model (cross-process):** hooks run as separate processes, so each
 invocation builds a fresh `FileTracker` — an in-memory turn counter alone
 would never advance and the creation-turn exemption would apply forever. A
