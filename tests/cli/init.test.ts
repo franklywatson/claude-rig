@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -563,6 +564,54 @@ describe('initCommand', () => {
       const hooks = read();
       for (const [event, s] of [['PreToolUse', 'pre-tool-use.ts'], ['PostToolUse', 'post-tool-use.ts'], ['SessionStart', 'session-start.ts']]) {
         expect(hooks[event], event).toEqual([{ matcher: '', hooks: [{ type: 'command', command: rigCmd(s) }] }]);
+      }
+    });
+  });
+
+  describe('npx path quoting (#278)', () => {
+    const D = '$' + '{CLAUDE_PROJECT_DIR}';
+    function stubNpx(dirName: string): string {
+      const bin = join(tempDir, dirName, 'bin');
+      mkdirSync(bin, { recursive: true });
+      const npx = join(bin, 'npx');
+      writeFileSync(npx, '#!/bin/sh\necho "ran:$*"\n');
+      chmodSync(npx, 0o755);
+      return npx;
+    }
+    const execFor = (npx: string): ExecFn => (cmd) => (cmd === 'command -v npx' ? `${npx}\n` : '');
+    const readHooks = () => JSON.parse(readFileSync(join(tempDir, '.claude/settings.json'), 'utf8')).hooks;
+    const allCommands = (hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>>) =>
+      Object.values(hooks).flatMap(groups => groups.flatMap(g => g.hooks.map(h => h.command)));
+
+    it.each(['node with space', "it's node"])('generated commands run when node lives in "%s"', async (dirName) => {
+      const npx = stubNpx(dirName);
+      await initCommand(tempDir, { force: false, exec: execFor(npx) });
+      const commands = allCommands(readHooks());
+      expect(commands).toHaveLength(4); // pre, post, session-start, failure
+      for (const command of commands) {
+        const res = spawnSync('sh', ['-c', command], { env: { ...process.env, CLAUDE_PROJECT_DIR: tempDir }, encoding: 'utf8' });
+        expect(res.status, `${command}\n${res.stderr}`).toBe(0);
+        expect(res.stdout).toContain('ran:tsx ');
+      }
+    });
+
+    it('upgrades an earlier unquoted command in place without duplicating', async () => {
+      const npx = stubNpx('node with space');
+      const bin = join(tempDir, 'node with space', 'bin');
+      const unquoted = (s: string) => `PATH="${bin}:$PATH" ${npx} tsx "${D}/.claude/hooks/scripts/${s}"`;
+      mkdirSync(join(tempDir, '.claude'), { recursive: true });
+      writeFileSync(join(tempDir, '.claude/settings.json'), JSON.stringify({ hooks: {
+        PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: unquoted('pre-tool-use.ts') }] }],
+        PostToolUse: [{ matcher: '', hooks: [{ type: 'command', command: unquoted('post-tool-use.ts') }] }],
+        PostToolUseFailure: [{ matcher: 'Bash', hooks: [{ type: 'command', command: unquoted('post-tool-use.ts') }] }],
+      } }));
+      for (let i = 0; i < 2; i++) {
+        await initCommand(tempDir, { force: false, exec: execFor(npx) });
+        const hooks = readHooks();
+        expect(hooks.PreToolUse).toHaveLength(1);
+        expect(hooks.PostToolUse).toHaveLength(1);
+        expect(hooks.PostToolUseFailure).toHaveLength(1);
+        for (const command of allCommands(hooks)) expect(command).toContain(`'${npx}' tsx`);
       }
     });
   });

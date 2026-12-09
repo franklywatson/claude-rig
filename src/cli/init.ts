@@ -277,6 +277,11 @@ function copyUserTemplate(
   writeFileSync(dest, renderTemplate(content, context));
 }
 
+// Plain paths stay bare so ordinary installs keep their existing command text.
+function shellQuoteExe(path: string): string {
+  return /^[A-Za-z0-9_\/.:@%+=,-]+$/.test(path) ? path : `'${path.replace(/'/g, "'\\''")}'`;
+}
+
 function resolveNpxPath(exec?: ExecFn): string {
   const runExec: ExecFn = exec ?? ((cmd, opts) =>
     execSync(cmd, { encoding: 'utf-8', ...opts } as Parameters<typeof execSync>[1]) as string);
@@ -284,8 +289,12 @@ function resolveNpxPath(exec?: ExecFn): string {
     const npxPath = runExec('command -v npx').trim();
     if (!npxPath) return 'npx tsx';
     const nodeBinDir = npxPath.replace(/\/npx$/, '');
-    // Prepend node bin dir to PATH so npx/tsx can find node in restricted shells
-    return `PATH="${nodeBinDir}:$PATH" ${npxPath} tsx`;
+    // Prepend node bin dir to PATH so npx/tsx can find node in restricted shells.
+    // The dir is escaped for double quotes (so $PATH stays expandable) and the
+    // executable is single-quoted when needed, so a space in the install path
+    // (Windows Git Bash, some version managers) does not split the command.
+    const dirInDq = nodeBinDir.replace(/[\\"$`]/g, '\\$&');
+    return `PATH="${dirInDq}:$PATH" ${shellQuoteExe(npxPath)} tsx`;
   } catch {
     return 'npx tsx';
   }
