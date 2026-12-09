@@ -1179,7 +1179,7 @@ describe('handleSessionStart', () => {
       const line = summary.split('\n').find(l => l.includes('[DEPRECATED]'));
       expect(line).toBeDefined();
       expect(summary).toContain("[DEPRECATED] rig's Headroom integration will be removed in the next major release");
-      expect(summary).toContain('Token savings: what the evidence says');
+      expect(summary).toContain('docs/token-savings.md');
       expect(agentContext).not.toContain('DEPRECATED');
       expect(agentContext).not.toContain('Headroom');
     });
@@ -1193,7 +1193,7 @@ describe('handleSessionStart', () => {
       });
       const output = await startSession('/home/user/test-project', cache, { envVars: {} });
       expect(output).not.toContain('DEPRECATED');
-      expect(output).not.toContain('Token savings: what the evidence says');
+      expect(output).not.toContain('docs/token-savings.md');
     });
 
     it('reports agent-teams when the experimental flag is set', async () => {

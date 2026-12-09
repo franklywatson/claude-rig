@@ -206,7 +206,7 @@ export async function buildSessionStart(
   if (env.headroomInitialized) {
     lines.push('  headroom: proxy configured (context-layer compression)');
     lines.push(
-      '[DEPRECATED] rig\'s Headroom integration will be removed in the next major release. Headroom keeps working on its own; see README "Token savings: what the evidence says".',
+      '[DEPRECATED] rig\'s Headroom integration will be removed in the next major release. Headroom keeps working on its own; see docs/token-savings.md in the rig repo.',
     );
   }
   pushForAgent(
