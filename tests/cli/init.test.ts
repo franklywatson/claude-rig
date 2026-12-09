@@ -529,6 +529,7 @@ describe('initCommand', () => {
     expect(content).toMatch(/catch.*\n.*process\.exit\(0\)/s);
   });
 
+  // Slow (~4.5s alone); explicit timeout so it survives load at the 5s default.
   it('prunes old-format hooks from .claude/hooks/ on re-init', async () => {
     // Simulate old layout: hooks directly in .claude/hooks/ (pre-scripts layout)
     await initCommand(tempDir, { force: false });
@@ -547,7 +548,7 @@ describe('initCommand', () => {
     expect(existsSync(join(oldHooksDir, 'session-start.ts'))).toBe(false);
     // scripts/ dir still present
     expect(existsSync(join(oldHooksDir, 'scripts', 'pre-tool-use.ts'))).toBe(true);
-  });
+  }, 20000);
 
   it('overwrites stale hook scripts without --force', async () => {
     // First init
@@ -1062,7 +1063,7 @@ describe('install record and backups', () => {
     expect(report.backedUp).toEqual([skillKey]);
   });
 
-  it('prints a report with one replaced and one backed-up file', async () => {
+  it('returns an InitReport listing one replaced and one backed-up file', async () => {
     await initCommand(dir, { force: false });
     const agent = join(dir, '.claude', 'agents', 'implementer.md');
     const tpl = readFileSync(agent, 'utf-8');
@@ -1077,7 +1078,6 @@ describe('install record and backups', () => {
     writeFileSync(skill(), readFileSync(skill(), 'utf-8') + '\n# edit\n');
 
     const report = await initCommand(dir, { force: false });
-    console.log('init report:', JSON.stringify(report));
     expect(report.replaced).toEqual(['.claude/agents/implementer.md']);
     expect(report.backedUp).toEqual([skillKey]);
     expect(existsSync(agent + '.rig-backup')).toBe(false);
@@ -1109,6 +1109,32 @@ describe('install record and backups', () => {
     expect(readFileSync(skill() + '.rig-backup', 'utf-8')).toBe('# entirely mine\n');
     expect(readFileSync(skill(), 'utf-8')).toContain('brain+');
     expect(report.backedUp).toEqual([skillKey]);
+  });
+
+  it('a second edit after re-init never overwrites the first backup', async () => {
+    await initCommand(dir, { force: false });
+    const first = readFileSync(skill(), 'utf-8') + '\n# first edit\n';
+    writeFileSync(skill(), first);
+    await initCommand(dir, { force: false });
+    const second = readFileSync(skill(), 'utf-8') + '\n# second edit\n';
+    writeFileSync(skill(), second);
+    const report = await initCommand(dir, { force: false });
+    expect(readFileSync(skill() + '.rig-backup', 'utf-8')).toBe(first);
+    expect(readFileSync(skill() + '.rig-backup.1', 'utf-8')).toBe(second);
+    expect(report.backedUp).toEqual([skillKey]);
+  }, 20000); // three full inits
+
+  it('removeShippedFile never overwrites an existing backup', async () => {
+    await initCommand(dir, { force: false });
+    const rel = '.claude/agents/spec-reviewer.md';
+    const abs = join(dir, rel);
+    const record = readInstallRecord(dir);
+    writeFileSync(abs + '.rig-backup', 'earlier backup\n');
+    const edited = readFileSync(abs, 'utf-8') + '\nedit\n';
+    writeFileSync(abs, edited);
+    expect(removeShippedFile(rel, record)).toBe('backed-up');
+    expect(readFileSync(abs + '.rig-backup', 'utf-8')).toBe('earlier backup\n');
+    expect(readFileSync(abs + '.rig-backup.1', 'utf-8')).toBe(edited);
   });
 
   it('removeShippedFile deletes unedited, backs up edited, keeps unmarked', async () => {

@@ -68,6 +68,13 @@ export interface InitReport {
 const INSTALL_RECORD_FILE = '.rig-installed.json';
 const BACKUP_SUFFIX = '.rig-backup';
 
+/** First free backup name for `abs`: .rig-backup, then .rig-backup.1, .rig-backup.2, ... */
+function freeBackupPath(abs: string): string {
+  let candidate = abs + BACKUP_SUFFIX;
+  for (let n = 1; existsSync(candidate); n++) candidate = `${abs}${BACKUP_SUFFIX}.${n}`;
+  return candidate;
+}
+
 /** Hashes of the files rig installed, keyed by project-relative POSIX path. */
 export interface InstallRecord {
   root: string;
@@ -123,7 +130,7 @@ export function removeShippedFile(
     unlinkSync(abs);
     outcome = 'removed';
   } else if (isRigGenerated(abs)) {
-    renameSync(abs, abs + BACKUP_SUFFIX);
+    renameSync(abs, freeBackupPath(abs));
     outcome = 'backed-up';
   } else {
     return 'kept';
@@ -353,7 +360,7 @@ function copyUserTemplate(
       if (install.record.files[key] === sha256(current)) {
         install.report.replaced.push(key);
       } else {
-        renameSync(dest, dest + BACKUP_SUFFIX);
+        renameSync(dest, freeBackupPath(dest));
         install.report.backedUp.push(key);
       }
     }
