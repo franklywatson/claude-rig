@@ -65,12 +65,15 @@ PreToolUse Hook (handlePreToolUse)
   +--------------------------------------+
   | Step 3: rtk transparent rewrite      |
   |   rtk available? -> redirect rtk     |
+  |   compound ok (rtk rewrites per      |
+  |   segment); newline -> skip          |
   +--------------------------------------+
      |
   +--------------------------------------+
   | Step 4: No match -> pass through     |
   |   4b: compound command -> skip       |
-  |       advisory (blocks already won)  |
+  |       advisory (blocks already won;  |
+  |       Step 3 may still have rewritten)|
   +--------------------------------------+
      |
   +--------------------------------------+
@@ -186,11 +189,20 @@ Anything outside the protocol (exit 3 without output, other exit codes,
 signals, ENOENT) is appended as a JSON line to
 `/tmp/rig-rtk-rewrite-failures.log` so silent fallthroughs are
 debuggable in the field. Set `RIG_DEBUG=1` to log expected declines too.
-Compound commands (pipes, `&&`, `;`) skip the rewrite entirely — the router
-cannot safely rewrite one segment of a pipeline. Blocks are different:
-destructive operations (`sed -i`, awk redirects) are detected in **every**
-quote-aware segment of a compound command, so `echo ok && sed -i ...` is
-blocked even though it would never be rewritten.
+Compound commands (pipes, `&&`, `||`, `;`) are handed to `rtk rewrite` like
+any other command: rtk rewrites them segment by segment (`grep -rn foo src |
+head -20` becomes `rtk grep -rn foo src | head -20`) and leaves segments it has
+no equivalent for untouched, or declines the whole command (exit 1). Rig does
+not split the command itself, and rtk's exit code still decides approval for
+the **whole** command: exit 0 auto-allows, exit 3 rewrites without a
+permission decision. Commands containing a newline (heredocs, multi-line
+scripts) are never handed to rtk. Python rewriting (Step 2) and the jcodemunch
+divert (Step 2.5) remain single-command only, and compound commands still skip
+the Step 4b advisory. Blocks are evaluated before any rewrite: destructive
+operations (`sed -i`, awk redirects) are detected in **every** quote-aware
+segment of a compound command, so `echo ok && sed -i ...` is blocked, never
+rewritten. Each emitted rewrite, compound or not, increments the
+`rtkRewrites` counter.
 
 ### Branch discipline (commit-time)
 

@@ -373,11 +373,11 @@ export const ALL_SCENARIOS: EvalScenario[] = [
   {
     id: 'pipe_cat_grep',
     category: 'pipe',
-    description: 'piped cat | grep — compound command passes through without rewrite or advisory',
+    description: 'piped cat | grep — compound command is handed to rtk rewrite when rtk is available, no advisory otherwise',
     toolCall: { tool: 'Bash', args: { command: 'cat file | grep pattern' } },
     expected: {
-      full: { action: 'allow' },
-      rtk_only: { action: 'allow' },
+      full: { action: 'rewrite', tool: 'rtk read' },
+      rtk_only: { action: 'rewrite', tool: 'rtk read' },
       jm_only: { action: 'allow' },
       jm_not_indexed: { action: 'allow' },
       neither: { action: 'allow' },

@@ -518,14 +518,14 @@ describe('handlePreToolUse: pipe handling', () => {
     detectedAt: Date.now(),
   };
 
-  it('piped command skips rtk rewrite and passes through', () => {
+  it('piped command is handed to rtk rewrite', () => {
     const cache = new SessionCache();
     cache.setEnvironment(ENV_WITH_RTK);
     const result = handlePreToolUse(
       'Bash', { command: 'cat file | grep pattern' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
     );
-    // Compound commands (with |) pass through without rewrite or advise
-    expect(result).toBeNull();
+    // Compound commands (with |) are handed to rtk like any other command
+    expect(result).toMatchObject({ type: 'rewrite' });
   });
 
   it('pipelines that rtk skips fall through to allow', () => {
@@ -553,40 +553,40 @@ describe('handlePreToolUse: pipe handling', () => {
     expect((result as { message: string }).message).toContain('[BLOCK]');
   });
 
-  it('chained ls; diff passes through without rtk rewrite', () => {
+  it('chained ls; diff is handed to rtk rewrite', () => {
     const cache = new SessionCache();
     cache.setEnvironment(ENV_WITH_RTK);
     const result = handlePreToolUse(
       'Bash', { command: 'ls -la /path/file 2>/dev/null; diff /path/file -' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
     );
-    expect(result).toBeNull();
+    expect(result).toMatchObject({ type: 'rewrite' });
   });
 
-  it('piped cat | grep passes through without rtk rewrite', () => {
+  it('piped cat | grep is handed to rtk rewrite', () => {
     const cache = new SessionCache();
     cache.setEnvironment(ENV_WITH_RTK);
     const result = handlePreToolUse(
       'Bash', { command: 'cat file | grep pattern' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
     );
-    expect(result).toBeNull();
+    expect(result).toMatchObject({ type: 'rewrite' });
   });
 
-  it('chained git status && git diff passes through without rtk rewrite', () => {
+  it('chained git status && git diff is handed to rtk rewrite', () => {
     const cache = new SessionCache();
     cache.setEnvironment(ENV_WITH_RTK);
     const result = handlePreToolUse(
       'Bash', { command: 'git status && git diff' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
     );
-    expect(result).toBeNull();
+    expect(result).toMatchObject({ type: 'rewrite' });
   });
 
-  it('or-chained command passes through without rtk rewrite', () => {
+  it('or-chained command is handed to rtk rewrite', () => {
     const cache = new SessionCache();
     cache.setEnvironment(ENV_WITH_RTK);
     const result = handlePreToolUse(
       'Bash', { command: 'grep "TODO" src/ 2>/dev/null || echo "none"' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
     );
-    expect(result).toBeNull();
+    expect(result).toMatchObject({ type: 'rewrite' });
   });
 });
 
