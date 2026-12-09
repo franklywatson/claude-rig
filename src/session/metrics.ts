@@ -284,12 +284,12 @@ export function formatSavingsReport(
       // Report the decrease explicitly instead.
       const totalStr = formatTokens(currentSaved);
       lines.push(
-        `  rtk: ${totalStr} saved (${counters.rtkCalls} calls${rewriteSuffix}, total decreased by ${formatTokens(-delta)} since baseline — savings were clawed back or recomputed, session delta not meaningful)`,
+        `  rtk: ${totalStr} saved (${counters.rtkCalls} calls${rewriteSuffix}, total decreased by ${formatTokens(-delta)} since baseline — savings were clawed back or recomputed, session delta not meaningful, tokens, not billed cost)`,
       );
     } else if (delta > 0 || counters.rtkCalls > 0) {
       const deltaStr = formatTokens(delta);
       const totalStr = formatTokens(currentSaved);
-      lines.push(`  rtk: ${totalStr} saved (${counters.rtkCalls} calls${rewriteSuffix}, +${deltaStr} this session)`);
+      lines.push(`  rtk: ${totalStr} saved (${counters.rtkCalls} calls${rewriteSuffix}, +${deltaStr} this session, tokens, not billed cost)`);
     } else {
       lines.push(`  rtk: no token savings this session`);
     }
@@ -297,7 +297,7 @@ export function formatSavingsReport(
     lines.push('[rig] Session Savings (all-time)');
     if (currentSaved > 0) {
       const totalStr = formatTokens(currentSaved);
-      lines.push(`  rtk: ${totalStr} saved (${counters.rtkCalls} calls${rewriteSuffix}, all-time)`);
+      lines.push(`  rtk: ${totalStr} saved (${counters.rtkCalls} calls${rewriteSuffix}, all-time, tokens, not billed cost)`);
     } else {
       lines.push(`  rtk: no data`);
     }
@@ -307,10 +307,10 @@ export function formatSavingsReport(
     const saved = formatTokens(jmStats.session_tokens_saved);
     const totalStr = jmStats.total_tokens_saved ? formatTokens(jmStats.total_tokens_saved) : '';
     const totalSuffix = totalStr ? `, ${totalStr} total all-time` : '';
-    lines.push(`  jcodemunch: ${saved} saved (${jmStats.session_calls} queries${totalSuffix})`);
+    lines.push(`  jcodemunch: ${saved} saved (${jmStats.session_calls} queries${totalSuffix}, tokens, not billed cost)`);
   } else if (jmStats && jmStats.total_tokens_saved && jmStats.total_tokens_saved > 0) {
     const totalStr = formatTokens(jmStats.total_tokens_saved);
-    lines.push(`  jcodemunch: ${totalStr} saved all-time (no queries this session)`);
+    lines.push(`  jcodemunch: ${totalStr} saved all-time (no queries this session, tokens, not billed cost)`);
   } else if (jmStats) {
     lines.push(`  jcodemunch: available (no queries this session)`);
   }
@@ -323,7 +323,7 @@ export function formatSavingsReport(
   // reported as its own line and never added to the totals above.
   if (headroomStats && headroomStats.totalRequests > 0) {
     lines.push(
-      `  headroom: ${formatTokens(headroomStats.tokensSaved)} saved (context layer — ${headroomStats.totalRequests} requests, ${Math.round(headroomStats.savingsPct)}% compression, ${Math.round(headroomStats.cacheHitPct)}% cache hits; not summed with tool-layer savings)`,
+      `  headroom: ${formatTokens(headroomStats.tokensSaved)} saved (context layer — ${headroomStats.totalRequests} requests, ${Math.round(headroomStats.savingsPct)}% compression, ${Math.round(headroomStats.cacheHitPct)}% cache hits; not summed with tool-layer savings; integration deprecated, tokens, not billed cost)`,
     );
   }
 
