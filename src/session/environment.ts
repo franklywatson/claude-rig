@@ -1,6 +1,6 @@
 import { execSync, spawn } from 'node:child_process';
 import { basename, join, resolve } from 'node:path';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, statSync, realpathSync } from 'node:fs';
 import type { Environment, GraphBuildInfo, JcodemunchTransport } from '../types.js';
 import {
   graphJsonPath,
@@ -431,6 +431,19 @@ export async function callJcodemunchMcpTool(
 /** A repo entry from list_repos: bare name (CLI/older servers) or rich object (MCP). */
 type RepoEntry = string | { repo: string; source_root?: string };
 
+/**
+ * Canonical spelling of a directory for equality checks: symlinks resolved and
+ * (on case-insensitive volumes) on-disk case, like session cache identity.
+ * Falls back to a plain resolve() when the path cannot be resolved.
+ */
+function canonicalPath(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
 function resolveJcodemunchRepos(cwd: string, repos: RepoEntry[]): JcodemunchDetection {
   const entries = repos
     .map(r => (typeof r === 'string' ? { repo: r } : r))
@@ -439,10 +452,12 @@ function resolveJcodemunchRepos(cwd: string, repos: RepoEntry[]): JcodemunchDete
   // Exact source-root path match is authoritative — it disambiguates repos
   // with the same basename and survives renamed checkouts. Basename equality
   // is the fallback for entries that don't carry a source_root.
-  const resolvedCwd = resolve(cwd);
+  // Basename fallback applies only to entries WITHOUT a source_root: an entry
+  // that explicitly points at another checkout must never match this one.
+  const canonicalCwd = canonicalPath(cwd);
   const folderName = basename(cwd);
-  const bySourceRoot = entries.find(e => e.source_root && resolve(e.source_root) === resolvedCwd);
-  const byBasename = entries.find(e => e.repo.split('/').pop() === folderName);
+  const bySourceRoot = entries.find(e => e.source_root && canonicalPath(e.source_root) === canonicalCwd);
+  const byBasename = entries.find(e => !e.source_root && e.repo.split('/').pop() === folderName);
   const cwdRepo = (bySourceRoot ?? byBasename)?.repo ?? null;
 
   return {

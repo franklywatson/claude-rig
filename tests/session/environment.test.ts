@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { mkdtempSync, mkdirSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   detectEnvironment,
   detectGraphify,
@@ -630,6 +633,57 @@ describe('detectEnvironment with config-registered MCP transport', () => {
     expect(env.jcodemunchCwdIndexed).toBe(true);
     expect(env.jcodemunchCwdRepo).toBe('team/api');
     expect(env.jcodemunchKnownRepos).toEqual(['local/api', 'team/api']);
+  });
+
+  it('does not report a same-named checkout at a different source_root as indexed (#277)', async () => {
+    const mcpQuery: McpQueryFn = async (command, args) => {
+      if (command === 'uvx' && args.includes(WHEEL_URL)) {
+        return mcpListReposResponse([{ repo: 'team/api', source_root: '/work/a/api' }]);
+      }
+      return null;
+    };
+
+    const env = await detectEnvironment(
+      '/work/b/api',
+      noBinariesExec,
+      () => false,
+      () => undefined,
+      mcpQuery,
+      () => wheelRegistration,
+    );
+
+    expect(env.jcodemunchCwdIndexed).toBe(false);
+    expect(env.jcodemunchCwdRepo).toBeNull();
+  });
+
+  it('matches two spellings of the same real directory (symlink)', async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'rig-jm-')));
+    try {
+      const real = join(base, 'api');
+      const link = join(base, 'api-link');
+      mkdirSync(real);
+      symlinkSync(real, link);
+      const mcpQuery: McpQueryFn = async (command, args) => {
+        if (command === 'uvx' && args.includes(WHEEL_URL)) {
+          return mcpListReposResponse([{ repo: 'team/other-name', source_root: real }]);
+        }
+        return null;
+      };
+
+      const env = await detectEnvironment(
+        link,
+        noBinariesExec,
+        () => false,
+        () => undefined,
+        mcpQuery,
+        () => wheelRegistration,
+      );
+
+      expect(env.jcodemunchCwdIndexed).toBe(true);
+      expect(env.jcodemunchCwdRepo).toBe('team/other-name');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it('renamed checkout matches via source_root even when basenames differ', async () => {

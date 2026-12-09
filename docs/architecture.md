@@ -657,8 +657,11 @@ working transport in priority order:
 
 The winning transport is recorded on `Environment.jcodemunchTransport` and
 reused verbatim for session-start auto-indexing — it is never re-derived.
-CWD-to-repo matching prefers exact `source_root` paths from `list_repos`,
-falling back to strict basename equality. The MCP `initialize` response's
+CWD-to-repo matching prefers exact `source_root` paths from `list_repos`
+(compared by canonical path, so symlinked or differently-cased spellings of one
+directory match), falling back to strict basename equality only for entries
+that carry no `source_root` — an entry pointing at another checkout never
+matches a same-named directory. The MCP `initialize` response's
 `protocolVersion` is validated (warn-only), and rtk/graphify versions are
 probed for diagnostics (graphify warns outside its tested range).
 
