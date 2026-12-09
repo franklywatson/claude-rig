@@ -191,7 +191,13 @@ Run these checks before any merge or deployment:
 4. Review any new network calls for proper authentication
 ```
 
-The skill appears as `/security-review` in Claude Code. To wrap a superpowers
+The skill appears as `/security-review` in Claude Code. Skills you author are yours: `rig init` only
+touches files that carry rig's `<!-- rig-generated -->` marker. If you edit a
+rig-shipped skill instead (marker kept), `rig init` records a hash of every file
+it writes in `.claude/.rig-installed.json` and, on re-init, renames an edited
+or unrecorded file to `<file>.rig-backup` before replacing it, so customizations
+are never lost; to keep a customized skill permanently, copy it to a new name
+and drop the marker. To wrap a superpowers
 skill with project-specific enforcement (like the built-in chain skills do),
 see [skill-wrapping.md](skill-wrapping.md) for the wrapping pattern and
 scenarios.

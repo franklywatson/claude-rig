@@ -406,6 +406,32 @@ describe('formatSavingsReport', () => {
     expect(report).toContain('42 requests');
   });
 
+  it('labels rtk, jcodemunch and headroom savings lines as tokens, not billed cost', () => {
+    const baseline: MetricsBaseline = { totalSaved: 1000, capturedAt: Date.now() };
+    const report = formatSavingsReport(
+      baseline, 5000,
+      { rtkCalls: 3, jmCalls: 0, efficientCalls: 0, graphifyCalls: 0 },
+      { session_calls: 4, session_tokens_saved: 9000, total_tokens_saved: 150_000_000 } as never,
+      undefined,
+      { tokensSaved: 40_000, savingsPct: 40, totalRequests: 42, cacheHitPct: 78.5 },
+    );
+    const find = (p: string) => report.split('\n').find(l => l.trim().startsWith(p))!;
+    for (const p of ['rtk:', 'jcodemunch:', 'headroom:']) {
+      expect(find(p)).toMatch(/tokens, not billed cost\)$/);
+    }
+    expect(find('headroom:')).toContain('deprecated');
+    expect(find('headroom:')).toContain('context layer');
+    expect(find('headroom:')).toContain('not summed');
+  });
+
+  it('labels the all-time rtk and jcodemunch-only lines as tokens, not billed cost', () => {
+    const counters = { rtkCalls: 3, jmCalls: 0, efficientCalls: 0, graphifyCalls: 0 };
+    const allTime = formatSavingsReport(null, 5000, counters,
+      { session_calls: 0, session_tokens_saved: 0, total_tokens_saved: 2_000_000 } as never);
+    expect(allTime).toMatch(/rtk: .*tokens, not billed cost\)/);
+    expect(allTime).toMatch(/jcodemunch: .*tokens, not billed cost\)/);
+  });
+
   it('omits the headroom line when stats are null or there were no requests', () => {
     const baseline: MetricsBaseline = { totalSaved: 1000, capturedAt: Date.now() };
     const counters = { rtkCalls: 0, jmCalls: 0, efficientCalls: 0, graphifyCalls: 0 };

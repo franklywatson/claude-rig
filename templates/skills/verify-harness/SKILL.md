@@ -22,7 +22,7 @@ Run each check and report PASS/FAIL with evidence.
 - [ ] **S4**: Check if CWD is indexed: run `jcodemunch-mcp list-repos` if available
 - [ ] **S5**: Check `.harness.yaml` exists and parses
 - [ ] **S6**: Session-start reports `superpowers: installed` (else install via `/plugin install superpowers@claude-plugins-official`)
-- [ ] **S7**: If headroom is configured, run `headroom doctor --json` — report pass/warn/fail (proxy liveness, routing, savings flow)
+- [ ] **S7**: Informational (deprecated): if headroom is configured, run `headroom doctor --json` and report pass/warn/fail; never a fail
 
 ### Tool Router (PreToolUse Hook)
 
@@ -46,8 +46,8 @@ Run each check and report PASS/FAIL with evidence.
 
 ### Skills
 
-- [ ] **SK1**: `/brain+` shows in skill list
-- [ ] **SK2**: `/plan+` shows in skill list
+- [ ] **SK1**: `/loop-design` shows in skill list
+- [ ] **SK2**: `/gated-plan` shows in skill list
 - [ ] **SK3**: `/tdd+` shows in skill list
 - [ ] **SK4**: `/verify+` shows in skill list
 - [ ] **SK5**: `/review+` shows in skill list

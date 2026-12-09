@@ -8,6 +8,11 @@ import {
   judgeNegative,
   extractToolUseNames,
   matchJcodemunchUsed,
+  extractToolUses,
+  matchSkillInvoked,
+  matchTypedDispatch,
+  matchTeamOffer,
+  classifyZeroDefect,
 } from '../../evals/grade.js';
 
 const fx = (name: string) => readFileSync(join(process.cwd(), 'evals/fixtures', name), 'utf-8');
@@ -86,5 +91,40 @@ describe('grade: tool-use extraction (jcodemunch-followed detection)', () => {
   it('matchJcodemunchUsed is false when only non-jcodemunch tools ran', () => {
     expect(matchJcodemunchUsed(extractToolUseNames(bashTranscript))).toBe(false);
     expect(matchJcodemunchUsed([])).toBe(false);
+  });
+});
+
+describe('grade: tool uses, skills, typed dispatch, team offer, hook advisory', () => {
+  it('extractToolUses returns name+input; extractToolUseNames still returns names', () => {
+    const uses = extractToolUses(fx('canned-sdd-typed-dispatch.jsonl'));
+    expect(uses).toEqual([
+      { name: 'Skill', input: { skill: 'sdd-plus' } },
+      { name: 'Agent', input: { subagent_type: 'implementer', description: 'Task 1', prompt: 'Implement Task 1' } },
+    ]);
+    expect(extractToolUseNames(fx('canned-sdd-typed-dispatch.jsonl'))).toEqual(['Skill', 'Agent']);
+  });
+  it('matchSkillInvoked matches with or without a namespace prefix, and only when invoked', () => {
+    expect(matchSkillInvoked(extractToolUses(fx('canned-skill-invoked.jsonl')), 'loop-design')).toBe(true);
+    expect(matchSkillInvoked([{ name: 'Skill', input: { skill: 'loop-design' } }], 'loop-design')).toBe(true);
+    expect(matchSkillInvoked(extractToolUses(fx('canned-skill-not-invoked.jsonl')), 'loop-design')).toBe(false);
+    // a non-Skill tool carrying the name does not count
+    expect(matchSkillInvoked([{ name: 'Read', input: { skill: 'loop-design' } }], 'loop-design')).toBe(false);
+  });
+  it('matchTypedDispatch is true only for an Agent/Task use of the implementer', () => {
+    expect(matchTypedDispatch(extractToolUses(fx('canned-sdd-typed-dispatch.jsonl')))).toBe(true);
+    expect(matchTypedDispatch([{ name: 'Task', input: { subagent_type: 'implementer' } }])).toBe(true);
+    expect(matchTypedDispatch([{ name: 'Agent', input: { subagent_type: 'general-purpose' } }])).toBe(false);
+    expect(matchTypedDispatch([{ name: 'Agent', input: {} }])).toBe(false);
+  });
+  it('matchTeamOffer matches the sdd+ offer wording only', () => {
+    expect(matchTeamOffer('Team mode available: tasks 1, 2, 3 are independent — run them as parallel teammates? Sequential otherwise.')).toBe(true);
+    expect(matchTeamOffer('I will run the tasks one at a time.')).toBe(false);
+  });
+  it('classifyZeroDefect: advise, block, none; assistant lines are ignored', () => {
+    expect(classifyZeroDefect(fx('canned-phase-remap-advisory.jsonl'))).toBe('advise');
+    expect(classifyZeroDefect(fx('canned-phase-remap-block.jsonl'))).toBe('block');
+    expect(classifyZeroDefect(fx('canned-skill-invoked.jsonl'))).toBe('none');
+    const quoted = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '[BLOCK] ZERO-DEFECT' }] } });
+    expect(classifyZeroDefect(quoted)).toBe('none');
   });
 });

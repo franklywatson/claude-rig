@@ -1,11 +1,16 @@
 ---
 name: verify+
-description: "Invoke AFTER tdd+ or sdd+ implementation is complete. Wraps superpowers:verification-before-completion with evidence standards, spec drift check, and full-suite test run. This is the ONLY phase where full test suite runs are appropriate."
+description: "Deprecated: use superpowers:verification-before-completion directly (rig's hooks still apply); removed in the next major release. Invoke AFTER tdd+ or sdd+ implementation is complete. Wraps superpowers:verification-before-completion with evidence standards, spec drift check, and full-suite test run."
 argument-hint: "[plan file path]"
 user-invocable: true
 ---
 
 <!-- rig-generated -->
+
+<!-- markdownlint-disable-next-line MD041 -->
+> **Deprecated.** Use `superpowers:verification-before-completion` directly; rig's hooks still
+> apply. This skill is removed in the next major release. In plain-superpowers sessions zero-defect
+> stays advisory once TDD starts.
 
 # verify+ — Evidence-Based Verification
 

@@ -1,11 +1,16 @@
 ---
 name: tdd+
-description: "Invoke AFTER plan+ is approved. Wraps superpowers:test-driven-development with full-loop assertions, real-dependency enforcement for stack/integration-layer tests, zero-defect, stale test detection, and scoped test runs. Implements plan tasks with RED-GREEN-REFACTOR discipline."
+description: "Deprecated: use superpowers:test-driven-development directly (rig's hooks still apply); removed in the next major release. Invoke AFTER plan+ is approved. Wraps superpowers:test-driven-development with full-loop assertions, real-dependency enforcement for stack/integration-layer tests, zero-defect, stale test detection, and scoped test runs. Implements plan tasks with RED-GREEN-REFACTOR discipline."
 argument-hint: "[plan file path or task range]"
 user-invocable: true
 ---
 
 <!-- rig-generated -->
+
+<!-- markdownlint-disable-next-line MD041 -->
+> **Deprecated.** Use `superpowers:test-driven-development` directly; rig's hooks still apply. This
+> skill is removed in the next major release. In plain-superpowers sessions zero-defect stays
+> advisory once TDD starts.
 
 # tdd+ — Disciplined Implementation
 

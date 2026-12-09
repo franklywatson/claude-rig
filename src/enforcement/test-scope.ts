@@ -76,7 +76,7 @@ export function checkTestScope(
     `During iterative fix cycles, run scoped tests only:`,
     `  ${scopedCommand}`,
     '',
-    `Full suite runs are reserved for the verify+ phase (final verification).`,
+    `Run the full suite once at the end of the task or plan, not during iteration.`,
   ];
 
   return { level, message: lines.join('\n') };

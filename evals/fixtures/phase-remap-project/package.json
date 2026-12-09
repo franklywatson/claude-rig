@@ -1,0 +1,10 @@
+{
+  "name": "phase-remap-fixture",
+  "private": true,
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^3.0.0"
+  }
+}

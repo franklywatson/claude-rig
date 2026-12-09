@@ -4,7 +4,22 @@ import { resolve, join } from 'node:path';
 
 const TEMPLATES = resolve(import.meta.dirname, '..', '..', 'templates', 'skills');
 
-const EXPECTED_SKILLS = ['brain-plus', 'plan-plus', 'tdd-plus', 'verify-plus', 'review-plus', 'investigate'];
+const EXPECTED_SKILLS = ['loop-design', 'gated-plan', 'tdd-plus', 'verify-plus', 'review-plus', 'investigate'];
+
+const STUB_SKILLS = ['brain-plus', 'plan-plus'];
+
+describe('alias stub skills', () => {
+  it.each(STUB_SKILLS)('%s is a deprecated redirect stub', (dir) => {
+    const content = readFileSync(join(TEMPLATES, dir, 'SKILL.md'), 'utf-8');
+    const target = dir === 'brain-plus' ? 'loop-design' : 'gated-plan';
+    expect(content).toMatch(/^---\n/);
+    expect(content).toContain(`name: ${dir === 'brain-plus' ? 'brain+' : 'plan+'}`);
+    expect(content).toContain(`description: "Deprecated alias: renamed to ${target}; removed in the next major release."`);
+    expect(content).toContain('<!-- rig-generated -->');
+    expect(content).toContain(`Invoke \`/${target}\` instead`);
+    expect(content).not.toContain('## Procedure');
+  });
+});
 
 describe('skill template validation', () => {
   it('all expected skill directories exist', () => {
@@ -49,7 +64,11 @@ describe('skill template validation', () => {
 
     it('uses positive framing (no "don\'t" as primary instruction)', () => {
       const lines = body.split('\n');
-      const proceduralLines = lines.filter(
+      // The "Don't use when" section lists exclusions by design; exempt it from the framing count.
+      const dontIdx = lines.findIndex(l => l.startsWith("## Don't use when"));
+      const dontEnd = dontIdx === -1 ? -1 : lines.findIndex((l, i) => i > dontIdx && l.startsWith('## '));
+      const scoped = dontIdx === -1 ? lines : lines.filter((_, i) => i < dontIdx || i >= dontEnd);
+      const proceduralLines = scoped.filter(
         l => l.trim().startsWith('-') || l.trim().startsWith('1.') || l.trim().startsWith('2.') || l.trim().startsWith('3.'),
       );
       // Count negative imperatives vs positive imperatives

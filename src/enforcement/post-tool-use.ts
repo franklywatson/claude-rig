@@ -161,6 +161,15 @@ function runPostToolChecks(
       }
       cache.setPhase(phase);
     }
+
+    // Pointers from superpowers' planning skills to rig's opt-in skills.
+    // Advisory only, once per skill per session; the phase is not touched.
+    const pointerLevel = config.rules.workflow?.skill_pointers ?? 'advise';
+    const pointerName = bareSkillName(args.skill);
+    const pointer = pointerName ? SKILL_POINTERS[pointerName] : undefined;
+    if (pointer && pointerLevel !== 'silent' && cache.shouldAdvise(`pointer:${pointerName}`, 1000)) {
+      violations.push({ level: 'advise', message: pointer });
+    }
   }
 
   // Track file edits
@@ -275,7 +284,16 @@ function runPostToolChecks(
 const SCOPED_PHASES = ['tdd+', 'sdd+'];
 
 /** Skill-name → skill-chain phase. Keys cover the installed skill directory
- * names plus the bare phase aliases. `investigate` is an alias for debug+.
+ * names, the bare phase aliases, and superpowers' scoped-execution skills.
+ * `investigate` is an alias for debug+.
+ *
+ * Only skills that scope test execution are mapped from superpowers
+ * (test-driven-development, executing-plans -> tdd+; subagent-driven-development
+ * -> sdd+). The phase is last-write-wins and superpowers hands off between
+ * skills (brainstorming -> writing-plans -> ...), so mapping the hand-off skills
+ * (brainstorming, writing-plans, verification, review, debugging) would clobber
+ * the phase mid-flow and reset the edited-file history. Existing entries are
+ * permanent: old names keep working.
  * Must stay in sync with PHASE_ORDER in src/skills/phase-tracker.ts — every
  * chain phase needs a reachable skill name here (enforced by a sync test). */
 export const SKILL_PHASE_MAP: Record<string, string> = {
@@ -294,7 +312,25 @@ export const SKILL_PHASE_MAP: Record<string, string> = {
   'verify+': 'verify+',
   'review+': 'review+',
   'debug+': 'debug+',
+  'test-driven-development': 'tdd+',
+  'executing-plans': 'tdd+',
+  'subagent-driven-development': 'sdd+',
+  'loop-design': 'brain+',
+  'gated-plan': 'plan+',
 };
+
+/** Advisory text shown once after a superpowers planning skill, keyed by
+ * bare skill name. These point at rig skills; they never change the phase. */
+const SKILL_POINTERS: Record<string, string> = {
+  brainstorming:
+    'If this system will run unattended (scheduled or headless, third-party APIs, model components, long-lived), the `loop-design` skill adds a signal-stack design; otherwise ignore this.',
+  'writing-plans':
+    'If this plan will be executed by subagents with independent tasks, the `gated-plan` skill adds the `Depends on:` contract team mode needs, and `sdd+` runs it with typed agents; otherwise ignore this.',
+};
+
+function bareSkillName(skill: unknown): string | null {
+  return typeof skill === 'string' ? (skill.split(':').pop() ?? null) : null;
+}
 
 /** Map a Skill tool invocation's skill name to a chain phase, stripping any
  * plugin namespace prefix (`my-plugin:tdd-plus` → `tdd-plus`). */

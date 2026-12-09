@@ -4,10 +4,10 @@ How rig supports loop-centric development: projects that don't just get built,
 but **self-assemble against their own test signals and stay healthy under an
 always-on maintainer agent**. This is the user-facing guide; the design
 vocabulary the skills load at runtime is installed into
-`.claude/skills/brain-plus/references/agent-loops.md` (and the same file under
-`plan-plus/`) by `rig init`.
+`.claude/skills/loop-design/references/agent-loops.md` (and the same file under
+`gated-plan/`) by `rig init`.
 
-The model is strictly **opt-in**. `brain+` assesses fit silently and asks
+The model is strictly **opt-in**. `loop-design` (formerly `brain+`) assesses fit silently and asks
 once, only when fit signals are present. Declining costs nothing, and nothing
 about the loop is ever enforced by hooks — it is a design trajectory, not a
 rule.
@@ -54,16 +54,16 @@ artifacts (rubrics, thresholds) are flagged, never edited.
 
 | Phase | Loop-aware behavior |
 | ----- | ------------------- |
-| `brain+` | Assesses loop fit within its own reasoning (headless/scheduled operation, external contracts, model components, long-lived operation). Asks the opt-in question once when fit. On opt-in, the design gains a signal-stack section, a primary/loop boundary statement, and an autonomy ceiling. |
-| `plan+` | Orders opted-in plans **signal-stack-first**: harness tasks come before or alongside the features they gate. Every task names its gating signal. The maintainer deployment is a late task; rollout gates (credentials, schedules, live writes) are reserved to you. |
+| `loop-design` | Assesses loop fit within its own reasoning (headless/scheduled operation, external contracts, model components, long-lived operation). Asks the opt-in question once when fit. On opt-in, the design gains a signal-stack section, a primary/loop boundary statement, and an autonomy ceiling. |
+| `gated-plan` | Orders opted-in plans **signal-stack-first**: harness tasks come before or alongside the features they gate. Every task names its gating signal. The maintainer deployment is a late task; rollout gates (credentials, schedules, live writes) are reserved to you. |
 | `sdd+` | Executes the plan via typed subagents (implementer, spec-reviewer, code-reviewer). When the plan defines a signal stack, each task's completion gate is its named signal — the implementer must run it and show output. |
-| `tdd+` | Same gating-signal rule for inline execution. |
-| `verify+` | Runs every applicable layer's signal and reports each layer's result (pass / diff / drift / trace). |
+| superpowers TDD (`tdd+`, deprecated) | Inline execution uses `superpowers:test-driven-development`; rig's hooks (scoped runs, zero-defect, stale tests) apply because that skill enters the `tdd+` phase. The gating signal is the plan's named signal. |
+| `sdd+` wrap-up (was `verify+`) | Runs every applicable layer's signal and the full suite, and reports each layer's result (pass / diff / drift / trace). |
 
 The maintainer agent itself is deliberately **not** shipped as a rig template:
 its schedule, tools (e.g., a repo as a tool with a vault-held token), and
 rollout gates are deeply project-specific. Rig ships the thinking framework;
-each opted-in project designs its own maintainer during `brain+`. If a common
+each opted-in project designs its own maintainer during `loop-design`. If a common
 shape emerges across projects, a `loop+` skill and maintainer template are the
 natural next iteration.
 
@@ -72,17 +72,17 @@ natural next iteration.
 The pattern pays for headless or scheduled systems, systems with external API
 contracts, model/evaluation components, and long-lived operation where drift
 is the dominant failure mode. It does not pay for one-off scripts, interactive
-UI applications, or libraries — `brain+` will not offer it for these.
+UI applications, or libraries — `loop-design` will not offer it for these.
 
 ## How this is tested today
 
 Deterministic coverage lives in `tests/cli/template-content.test.ts` and
 `tests/cli/init.test.ts`: the opt-in question and fit guidance exist in
-`brain+`, the signal-stack-first ordering exists in `plan+`, the gating-signal
-rules exist in `sdd+`/`tdd+`/`verify+`, and `rig init` installs the reference
+`loop-design`, the signal-stack-first ordering exists in `gated-plan`, the gating-signal
+rules and the signal-stack wrap-up exist in `sdd+`, and `rig init` installs the reference
 into both consuming skills.
 
-What deterministic tests cannot cover is **behavior**: does `brain+` actually
+What deterministic tests cannot cover is **behavior**: does `loop-design` actually
 ask the opt-in question for a fitting project and stay silent for a CLI tool?
 That requires scenario-based evaluation — scripted non-interactive sessions
 (`claude -p`) run against fixture project descriptions, asserting on the

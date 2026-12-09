@@ -1,6 +1,6 @@
 ---
 name: sdd+
-description: "Invoke AFTER plan+ is approved, as an alternative to tdd+ for plans with independent tasks. Wraps superpowers:subagent-driven-development with typed agent dispatch: fresh implementer subagent per task, then spec-reviewer and code-reviewer subagents. Executes the whole plan without pausing between tasks."
+description: "Use to execute a gated plan with 3+ tasks, where typed reviewers and per-task review are worth the extra tokens. With agent-teams enabled and independent tasks, runs them in parallel. Do not use for tightly coupled or small plans; use superpowers:executing-plans or work inline."
 argument-hint: "[plan file path]"
 user-invocable: true
 ---
@@ -10,9 +10,12 @@ user-invocable: true
 # sdd+ — Subagent-Driven Development
 
 Wraps `superpowers:subagent-driven-development`. Requires superpowers to be
-installed. Use `tdd+` instead when tasks are tightly coupled or the plan is
+installed. Use `superpowers:executing-plans` instead when tasks are tightly coupled or the plan is
 small — subagent execution costs more tokens and pays off on independent,
 parallelizable tasks.
+
+Each plan task gets a fresh implementer subagent per task, followed by a
+spec-reviewer and a code-reviewer; the whole plan runs without pausing between tasks.
 
 ## Typed Dispatch Override
 
@@ -47,7 +50,7 @@ backstops this during sdd+ phase).
 
 ### Phase A: Load Plan
 
-1. Load the plan from `docs/plans/` or `docs/superpowers/plans/` (or the path
+1. Load the gated plan (see `gated-plan`) from `docs/plans/` or `docs/superpowers/plans/` (or the path
    given in arguments). If it carries a `Spec:` pointer, load the design it
    names — superpowers' SDD setup reads that pointer (unchanged through
    7.0.1; the pointer landed via
@@ -109,16 +112,18 @@ backstops this during sdd+ phase).
    nearly every run — the token saving is not worth losing per-task review
    granularity. (Team mode needs no ruling: its tasks are dispatched to
    separate worktrees by construction.)
-7. **Test scope in the loop: scoped runs; the full suite is verify+** (same
+7. **Test scope in the loop: scoped runs; the full suite runs at wrap-up** (same
    ruling as tdd+, and the test-scope hook is active during sdd+ phase).
    Implementers iterate on the task's named tests, not the project suite —
    superpowers' #2110 full-suite-during-the-loop guidance (since 6.4.1,
    unchanged in 7.0.1) is deliberately declined (see tdd+'s "Deliberate
    divergence" note); the
-   zero-defect block enforces full-suite green in verify+. If an
+   wrap-up full-suite run must be green before reporting DONE (the skill's
+   completion rule; in the sdd+ phase the zero-defect hook surfaces failures
+   as an advisory rather than blocking). If an
    implementer's run surfaces a failure in a test it did not author, its
    report must name that failure — the lead routes it to the owning task
-   rather than letting it hide until verify+.
+   rather than letting it hide until wrap-up.
 
 ### Phase B-team: Team execution (when team mode is on)
 
@@ -148,12 +153,18 @@ backstops this during sdd+ phase).
 ### Phase C: Wrap Up
 
 1. Confirm every plan task is committed and its checkboxes are complete.
-2. Report per-task status (DONE / DONE_WITH_CONCERNS) with commit SHAs.
+2. If the plan defines a signal stack, run every applicable signal-stack
+   layer's signal and report each layer's result (pass / diff / drift / trace).
+3. Run the full test suite and show its output; a green suite is the gate.
+   The test-scope advisory will fire on this one full-suite run; that is
+   expected here. In the sdd+ phase the zero-defect hook reports failures as
+   an advisory, not a block, so you must not report DONE on a red suite.
+4. Report per-task status (DONE / DONE_WITH_CONCERNS) with commit SHAs.
 
 ## Skill Chain
 
-After completing sdd+, invoke `/verify+` for full-suite verification — the
-phase tracker accepts the sdd+ path.
+After completing sdd+, continue with `superpowers:requesting-code-review`
+and then `superpowers:finishing-a-development-branch`.
 
 ## Completion
 

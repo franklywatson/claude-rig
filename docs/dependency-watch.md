@@ -17,7 +17,7 @@ graduated-autonomy agent acts on it.
 | Piece | What it is |
 | ----- | ---------- |
 | `.github/dependabot.yml` | Layer 0 baseline: weekly grouped npm version-update PRs (minor/patch grouped, majors individual) plus github-actions updates. Routine vulnerable-dep bumps are covered by Dependabot's own security-update PRs — no agent involved |
-| `.github/dependency-versions.json` | Machine-checkable source of truth: one entry per panel tool (rtk, jcodemunch, graphify, headroom, superpowers) with `repo` coordinates, `testedVersion`, and integration `notes` |
+| `.github/dependency-versions.json` | Machine-checkable source of truth: one entry per panel tool (rtk, jcodemunch, graphify, superpowers; headroom's entry was removed when its integration was deprecated, so the watch workflows no longer track it) with `repo` coordinates, `testedVersion`, and integration `notes` |
 | `npm run sync:versions` | Regenerates the README "Tested against" line from the manifest (`scripts/sync-tested-versions.ts` over the pure module `src/dependency-versions.ts`). Never hand-edit the README line |
 | `.github/workflows/dependency-watch.md` | Weekly agentic workflow: probes upstream releases, files structured analysis issues |
 | `.github/workflows/vuln-watch.md` | Weekly agentic workflow: escalates Dependabot alerts that no open Dependabot PR covers, filing structured `security-update` issues |
@@ -56,7 +56,7 @@ pipeline.
 The agent executes the issue's checklist in the sandbox: `npm install` +
 build, manifest bump, `npm run sync:versions`, fixture updates. For
 `security-update` issues the manifest/README steps apply only when the
-vulnerable package is one of the five panel tools — otherwise it is a
+vulnerable package is one of the four panel tools — otherwise it is a
 plain `package.json`/lockfile fix on a `security/<package>-<version>`
 branch, and the agent must also verify the advisory no longer reproduces
 (`npm audit` / re-check the alert). `package.json` and
@@ -201,7 +201,7 @@ Diagnose any failure with the run's `safe_outputs` job log
 
 ### Local verification the sandbox cannot do
 
-The implement agent has no rtk/graphify/headroom binaries (they are not
+The implement agent has no rtk/graphify binaries (they are not
 npm-distributable), so integration tests that need them self-skip. Before
 merging a deps PR, run the skipped contract tests on a machine with the
 new tool version on PATH — e.g.

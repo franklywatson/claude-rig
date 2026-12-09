@@ -86,21 +86,21 @@ describe('skill templates — typed dispatch', () => {
     expect(content).toContain('fall back to a general-purpose');
   });
 
-  it('plan-plus carries the parallelism/independence contract', () => {
-    const content = read('skills/plan-plus/SKILL.md');
+  it('gated-plan carries the parallelism/independence contract', () => {
+    const content = read('skills/gated-plan/SKILL.md');
     expect(content).toContain('Depends on: Task');
     expect(content).toContain('exhaustive');
   });
 
-  it('plan-plus emits the Spec: pointer required by superpowers 7.0.0 plans', () => {
-    const content = read('skills/plan-plus/SKILL.md');
+  it('gated-plan emits the Spec: pointer required by superpowers 7.0.0 plans', () => {
+    const content = read('skills/gated-plan/SKILL.md');
     expect(content).toContain('`Spec:`');
     // Absent spec must be stated, not omitted, so SDD asks instead of inferring.
     expect(content).toContain('**Spec:** none');
   });
 
-  it('plan-plus emits the Review Focus section and spec-reviewer verifies its pinning tests', () => {
-    const plan = read('skills/plan-plus/SKILL.md');
+  it('gated-plan emits the Review Focus section and spec-reviewer verifies its pinning tests', () => {
+    const plan = read('skills/gated-plan/SKILL.md');
     expect(plan).toContain('Review Focus');
     // Each item is pinned by a test in the owning task, not free-floating prose.
     expect(plan).toContain('pinned');
@@ -138,8 +138,8 @@ describe('skill templates — typed dispatch', () => {
     expect(sdd).toContain('name that failure');
   });
 
-  it('brain-plus overlay survives the superpowers 7.0.1 sizing paths', () => {
-    const content = read('skills/brain-plus/SKILL.md');
+  it('loop-design overlay survives the superpowers 7.0.1 sizing paths', () => {
+    const content = read('skills/loop-design/SKILL.md');
     expect(content).toContain('Sizing scales; this overlay does not');
     // The opt-in question must not be skipped on the small/skip-the-questions paths.
     expect(content).toContain('opt-in question is still asked');
@@ -172,9 +172,72 @@ describe('skill templates — typed dispatch', () => {
   });
 });
 
+// Removed with the slimming: assertions on the generic constitutional / mock-policy
+// boilerplate that brain+/plan+ used to carry — hooks enforce those rules now, so
+// the skills no longer restate them.
+describe('skill templates — loop-design, gated-plan, stubs, sdd+ wrap-up', () => {
+  const LD_DO_NOT = 'Do not use for libraries, one-off scripts, interactive UI apps, or ordinary feature work; use superpowers:brainstorming for those.';
+  const GP_DO_NOT = 'Do not use for small or single-task changes, or for plans you will execute inline; use superpowers:writing-plans.';
+  const SDD_DO_NOT = 'Do not use for tightly coupled or small plans; use superpowers:executing-plans or work inline.';
+
+  it.each([
+    ['loop-design', LD_DO_NOT],
+    ['gated-plan', GP_DO_NOT],
+    ['sdd-plus', SDD_DO_NOT],
+  ])('%s description carries its Do-not-use clause verbatim', (skill, clause) => {
+    const fm = read(`skills/${skill}/SKILL.md`).split('---')[1];
+    expect(fm).toContain(clause);
+  });
+
+  it.each(['loop-design', 'gated-plan'])('%s has Use when / Don\'t use when before Procedure', (skill) => {
+    const content = read(`skills/${skill}/SKILL.md`);
+    const use = content.indexOf('## Use when');
+    const dont = content.indexOf("## Don't use when");
+    const proc = content.indexOf('## Procedure');
+    expect(use).toBeGreaterThan(-1);
+    expect(dont).toBeGreaterThan(use);
+    expect(proc).toBeGreaterThan(dont);
+  });
+
+  it('loop-design hands off to brainstorming and chains to gated-plan; gated-plan chains to sdd+', () => {
+    const ld = read('skills/loop-design/SKILL.md');
+    expect(ld).toContain('superpowers:brainstorming');
+    expect(ld).toContain('/gated-plan');
+    const gp = read('skills/gated-plan/SKILL.md');
+    expect(gp).toContain('superpowers:writing-plans');
+    expect(gp).toContain('/sdd+');
+  });
+
+  it('brain-plus and plan-plus are stubs naming their replacements', () => {
+    const b = read('skills/brain-plus/SKILL.md');
+    const p = read('skills/plan-plus/SKILL.md');
+    expect(b).toContain('loop-design');
+    expect(p).toContain('gated-plan');
+    expect(b).not.toContain('## Procedure');
+    expect(p).not.toContain('## Procedure');
+  });
+
+  it('sdd-plus names gated-plan and wraps up with the signal stack and full suite, not /verify+', () => {
+    const s = read('skills/sdd-plus/SKILL.md');
+    expect(s).toContain('gated-plan');
+    expect(s).toContain("run every applicable signal-stack\n   layer's signal");
+    expect(s).toContain('Run the full test suite');
+    expect(s).not.toContain('invoke `/verify+`');
+    expect(s).toContain('superpowers:finishing-a-development-branch');
+  });
+
+  it('verify-harness checks loop-design/gated-plan, keeps 38 points, S7 is informational', () => {
+    const h = read('skills/verify-harness/SKILL.md');
+    expect(h).toContain('XX/38');
+    expect(h).toContain('/loop-design');
+    expect(h).toContain('/gated-plan');
+    expect(h).toMatch(/\*\*S7\*\*: Informational \(deprecated\).*never a fail/);
+  });
+});
+
 describe('skill templates — loop-aware vocabulary', () => {
-  it('brain-plus elicits the loop trajectory opt-in', () => {
-    const content = read('skills/brain-plus/SKILL.md');
+  it('loop-design elicits the loop trajectory opt-in', () => {
+    const content = read('skills/loop-design/SKILL.md');
     expect(content).toContain('references/agent-loops.md');
     expect(content).toContain('Loop-fit assessment');
     expect(content).toContain('opt-in');
@@ -182,8 +245,8 @@ describe('skill templates — loop-aware vocabulary', () => {
     expect(content).not.toContain('Stack-first design');
   });
 
-  it('plan-plus orders signal-stack-first when design opted in', () => {
-    const content = read('skills/plan-plus/SKILL.md');
+  it('gated-plan orders signal-stack-first when design opted in', () => {
+    const content = read('skills/gated-plan/SKILL.md');
     expect(content).toContain('references/agent-loops.md');
     expect(content).toContain('signal-stack-first');
     expect(content).toContain('gating signal');
@@ -287,6 +350,36 @@ describe('agent tool lists — Release 2 adoptions (F1 jcodemunch + F2 graphify)
     const content = read('agents/spec-reviewer.md');
     for (const t of ['mcp__graphify__get_node', 'mcp__graphify__get_neighbors']) {
       expect(content, t).toContain(t);
+    }
+  });
+});
+
+describe('skill templates — deprecation lines (release N)', () => {
+  const rows: Array<[string, string, boolean]> = [['tdd-plus','superpowers:test-driven-development',true],
+    ['verify-plus','superpowers:verification-before-completion',true],
+    ['review-plus','superpowers:requesting-code-review',false],
+    ['debug-plus','superpowers:systematic-debugging',false],
+    ['investigate','superpowers:systematic-debugging',false]];
+  it.each(rows)('%s is deprecated in favor of %s', (dir, replacement, zeroDefaultNote) => {
+    const content = read(`skills/${dir}/SKILL.md`);
+    const desc = content.match(/^description: "(.*)"$/m)?.[1] ?? '';
+    expect(desc.startsWith('Deprecated:')).toBe(true);
+    expect(desc).toContain(replacement);
+    const body = content.split('<!-- rig-generated -->')[1].trim();
+    // The note is a wrapped blockquote after a markdownlint directive comment (MD041).
+    const firstLine = body
+      .split('\n')
+      .filter((l) => !l.startsWith('<!-- markdownlint-'))
+      .join('\n')
+      .split('\n\n')[0]
+      .replace(/\n> ?/g, ' ');
+    expect(firstLine.startsWith('> **Deprecated.**')).toBe(true);
+    expect(firstLine).toContain(replacement);
+    expect(firstLine).toContain("rig's hooks still apply");
+    if (zeroDefaultNote) {
+      expect(firstLine).toContain('zero-defect stays advisory');
+    } else {
+      expect(firstLine).not.toContain('zero-defect stays advisory');
     }
   });
 });

@@ -1176,6 +1176,108 @@ describe('isShellQuotablePath', () => {
   });
 });
 
+describe('superpowers scoped-execution skill mapping', () => {
+  const run = (cache: SessionCache, skill: string) =>
+    handlePostToolUse('Skill', { skill }, new FileTracker(), cache, DEFAULT_CONFIG);
+
+  it.each([
+    ['superpowers:test-driven-development', 'tdd+'],
+    ['test-driven-development', 'tdd+'],
+    ['superpowers:executing-plans', 'tdd+'],
+    ['superpowers:subagent-driven-development', 'sdd+'],
+    ['loop-design', 'brain+'],
+    ['gated-plan', 'plan+'],
+    ['tdd-plus', 'tdd+'],
+    ['brain+', 'brain+'],
+    ['investigate', 'debug+'],
+  ])('maps %s to %s', (skill, phase) => {
+    const cache = new SessionCache();
+    run(cache, skill);
+    expect(cache.getCurrentPhase()).toBe(phase);
+  });
+
+  it.each([
+    'superpowers:brainstorming',
+    'superpowers:writing-plans',
+    'superpowers:verification-before-completion',
+    'superpowers:requesting-code-review',
+    'superpowers:systematic-debugging',
+  ])('leaves the phase alone for %s', skill => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    run(cache, skill);
+    expect(cache.getCurrentPhase()).toBe('tdd+');
+  });
+
+  const failingRun = (cache: SessionCache) =>
+    handlePostToolUseFailure('Bash', { command: 'npx vitest run' }, 'FAIL tests/x.test.ts\n1 failed', cache, DEFAULT_CONFIG);
+
+  it('TDD then verification then failing vitest run is advise, not block', () => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    run(cache, 'superpowers:verification-before-completion');
+    expect(failingRun(cache)?.level).toBe('advise');
+  });
+
+  it('full loop: superpowers TDD then failing vitest run is advise', () => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    expect(failingRun(cache)?.level).toBe('advise');
+  });
+
+  it('TDD, edit, debugging, TDD keeps the edited-file history', () => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    cache.addEditedFile('src/a.ts', 'source');
+    run(cache, 'superpowers:systematic-debugging');
+    run(cache, 'superpowers:test-driven-development');
+    expect(cache.getEditedFiles('source')).toContain('src/a.ts');
+  });
+});
+
+describe('skill pointers after superpowers planning skills', () => {
+  const BRAIN = 'If this system will run unattended (scheduled or headless, third-party APIs, model components, long-lived), the `loop-design` skill adds a signal-stack design; otherwise ignore this.';
+  const PLAN = 'If this plan will be executed by subagents with independent tasks, the `gated-plan` skill adds the `Depends on:` contract team mode needs, and `sdd+` runs it with typed agents; otherwise ignore this.';
+  const run = (cache: SessionCache, skill: string, config: HarnessConfig = DEFAULT_CONFIG) =>
+    handlePostToolUse('Skill', { skill }, new FileTracker(), cache, config);
+
+  it('points brainstorming at loop-design as an advisory', () => {
+    const v = run(new SessionCache(), 'superpowers:brainstorming');
+    expect(v).toEqual({ level: 'advise', message: BRAIN });
+  });
+
+  it('points writing-plans at gated-plan and sdd+', () => {
+    const v = run(new SessionCache(), 'superpowers:writing-plans');
+    expect(v).toEqual({ level: 'advise', message: PLAN });
+  });
+
+  it('fires once per skill per session', () => {
+    const cache = new SessionCache();
+    expect(run(cache, 'superpowers:brainstorming')).not.toBeNull();
+    expect(run(cache, 'superpowers:brainstorming')).toBeNull();
+    expect(run(cache, 'brainstorming')).toBeNull();
+    expect(run(cache, 'superpowers:writing-plans')).not.toBeNull();
+  });
+
+  it('is off when skill_pointers is silent', () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.rules.workflow!.skill_pointers = 'silent';
+    expect(run(new SessionCache(), 'superpowers:brainstorming', config)).toBeNull();
+    expect(run(new SessionCache(), 'superpowers:writing-plans', config)).toBeNull();
+  });
+
+  it('does not change the phase', () => {
+    const cache = new SessionCache();
+    run(cache, 'superpowers:test-driven-development');
+    run(cache, 'superpowers:brainstorming');
+    run(cache, 'superpowers:writing-plans');
+    expect(cache.getCurrentPhase()).toBe('tdd+');
+    const fresh = new SessionCache();
+    run(fresh, 'superpowers:brainstorming');
+    expect(fresh.getCurrentPhase()).toBeNull();
+  });
+});
+
 describe('live changed-files refresh on test failure (#279)', () => {
   const fail = 'FAIL tests/a.test.ts > breaks\n1 failed';
   const run = (exec: ExecFn | undefined, cache: SessionCache, output = fail) =>

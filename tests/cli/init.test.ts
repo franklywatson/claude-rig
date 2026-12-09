@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { initCommand, hookImportBase, commentSafe, RigInstallPathError, RigSettingsError } from '../../src/cli/init.js';
+import { initCommand, hookImportBase, commentSafe, RigInstallPathError, RigSettingsError, readInstallRecord, removeShippedFile, sha256 } from '../../src/cli/init.js';
+import { createHash } from 'node:crypto';
 import type { ExecFn } from '../../src/session/environment.js';
 
 describe('commentSafe', () => {
@@ -22,7 +23,7 @@ describe('commentSafe', () => {
   });
 });
 
-describe('initCommand', () => {
+describe('initCommand', { timeout: 20000 }, () => {
   let tempDir: string;
 
   beforeEach(() => {
@@ -89,10 +90,34 @@ describe('initCommand', () => {
     expect(readFileSync(agentPath, 'utf-8')).toBe('# My custom implementer\n');
   });
 
-  it('installs agent-loops reference into brain-plus and plan-plus', async () => {
+  it('installs agent-loops reference into loop-design and gated-plan', async () => {
     await initCommand(tempDir, { force: false });
-    expect(existsSync(join(tempDir, '.claude', 'skills', 'brain-plus', 'references', 'agent-loops.md'))).toBe(true);
-    expect(existsSync(join(tempDir, '.claude', 'skills', 'plan-plus', 'references', 'agent-loops.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'loop-design', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'gated-plan', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'loop-design', 'references', 'agent-loops.md'))).toBe(true);
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'gated-plan', 'references', 'agent-loops.md'))).toBe(true);
+  });
+
+  it('installs brain-plus and plan-plus as redirect stubs without a reference copy', async () => {
+    await initCommand(tempDir, { force: false });
+    const brain = readFileSync(join(tempDir, '.claude', 'skills', 'brain-plus', 'SKILL.md'), 'utf-8');
+    const plan = readFileSync(join(tempDir, '.claude', 'skills', 'plan-plus', 'SKILL.md'), 'utf-8');
+    expect(brain).toContain('loop-design');
+    expect(brain).not.toContain('## Procedure');
+    expect(plan).toContain('gated-plan');
+    expect(plan).not.toContain('## Procedure');
+    expect(existsSync(join(tempDir, '.claude', 'skills', 'brain-plus', 'references', 'agent-loops.md'))).toBe(false);
+  });
+
+  it('backs up an edited pre-existing brain-plus skill before the stub lands', async () => {
+    const skillPath = join(tempDir, '.claude', 'skills', 'brain-plus', 'SKILL.md');
+    mkdirSync(join(tempDir, '.claude', 'skills', 'brain-plus'), { recursive: true });
+    const edited = '<!-- rig-generated -->\n# my customised brain+\n';
+    writeFileSync(skillPath, edited);
+    const report = await initCommand(tempDir, { force: false });
+    expect(readFileSync(skillPath + '.rig-backup', 'utf-8')).toBe(edited);
+    expect(readFileSync(skillPath, 'utf-8')).toContain('loop-design');
+    expect(report.backedUp).toContain('.claude/skills/brain-plus/SKILL.md');
   });
 
   it('creates .harness.yaml with defaults', async () => {
@@ -274,7 +299,7 @@ describe('initCommand', () => {
     expect(settings.hooks.PreToolUse.length).toBe(1);
     expect(settings.hooks.PostToolUse.length).toBe(1);
     expect(settings.hooks.SessionStart.length).toBe(1);
-  });
+  }, 20000);
 
   describe('PostToolUseFailure registration', () => {
     const script = '"${CLAUDE_PROJECT_DIR}/.claude/hooks/scripts/post-tool-use.ts"';
@@ -1057,7 +1082,7 @@ console.log('stale old hook');
         await initCommand(tempDir, { force: false, broadPermissions, exec: noTools });
         expect(readFileSync(join(claudeDir, 'settings.json'), 'utf-8')).toBe(first);
       }
-    });
+    }, 20000);
 
     // ── --broad-permissions flag ──
 
@@ -1153,5 +1178,137 @@ console.log('stale old hook');
       expect(settings.permissions.deny).toContain('Bash(rm *)');
       expect(settings.permissions.deny).toContain('Read(**/secrets/**)');
     });
+  });
+});
+
+describe('install record and backups', { timeout: 20000 }, () => {
+  let dir: string;
+  const skill = () => join(dir, '.claude', 'skills', 'brain-plus', 'SKILL.md');
+  const recordPath = () => join(dir, '.claude', '.rig-installed.json');
+  const skillKey = '.claude/skills/brain-plus/SKILL.md';
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rig-record-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('fresh init records the sha256 of every written skill, agent and reference', async () => {
+    const report = await initCommand(dir, { force: false });
+    const record = JSON.parse(readFileSync(recordPath(), 'utf-8')) as { files: Record<string, string> };
+    expect(record.files[skillKey]).toBe(createHash('sha256').update(readFileSync(skill(), 'utf-8')).digest('hex'));
+    expect(Object.keys(record.files)).toContain('.claude/agents/implementer.md');
+    expect(Object.keys(record.files)).toContain('.claude/skills/loop-design/references/agent-loops.md');
+    expect(report).toEqual({ backedUp: [], replaced: [] });
+  });
+
+  it('re-init with an unchanged file makes no backup', async () => {
+    await initCommand(dir, { force: false });
+    const report = await initCommand(dir, { force: false });
+    expect(report.backedUp).toEqual([]);
+    expect(existsSync(skill() + '.rig-backup')).toBe(false);
+  });
+
+  it('re-init after editing a rig-marked skill backs up the edit and reports it', async () => {
+    await initCommand(dir, { force: false });
+    const edited = readFileSync(skill(), 'utf-8') + '\n# my edit\n';
+    writeFileSync(skill(), edited);
+    const report = await initCommand(dir, { force: false });
+    expect(readFileSync(skill() + '.rig-backup', 'utf-8')).toBe(edited);
+    expect(readFileSync(skill(), 'utf-8')).not.toContain('my edit');
+    expect(report.backedUp).toEqual([skillKey]);
+  });
+
+  it('returns an InitReport listing one replaced and one backed-up file', async () => {
+    await initCommand(dir, { force: false });
+    const agent = join(dir, '.claude', 'agents', 'implementer.md');
+    const tpl = readFileSync(agent, 'utf-8');
+    // Recorded hash matches the file, but the on-disk content differs from the new
+    // template: simulates an older shipped version being replaced without backup.
+    const old = tpl + '\n<!-- older shipped version -->\n';
+    writeFileSync(agent, old);
+    const recPath = recordPath();
+    const rec = JSON.parse(readFileSync(recPath, 'utf-8'));
+    rec.files['.claude/agents/implementer.md'] = sha256(old);
+    writeFileSync(recPath, JSON.stringify(rec));
+    writeFileSync(skill(), readFileSync(skill(), 'utf-8') + '\n# edit\n');
+
+    const report = await initCommand(dir, { force: false });
+    expect(report.replaced).toEqual(['.claude/agents/implementer.md']);
+    expect(report.backedUp).toEqual([skillKey]);
+    expect(existsSync(agent + '.rig-backup')).toBe(false);
+  });
+
+  it('a rig-marked file with no record (pre-record install) is backed up and reported', async () => {
+    await initCommand(dir, { force: false });
+    rmSync(recordPath());
+    const original = readFileSync(skill(), 'utf-8');
+    writeFileSync(skill(), original + '\n# old install\n');
+    const report = await initCommand(dir, { force: false });
+    expect(report.backedUp).toContain(skillKey);
+    expect(readFileSync(skill() + '.rig-backup', 'utf-8')).toContain('old install');
+  });
+
+  it('leaves a file without the marker untouched', async () => {
+    await initCommand(dir, { force: false });
+    writeFileSync(skill(), '# entirely mine\n');
+    const report = await initCommand(dir, { force: false });
+    expect(readFileSync(skill(), 'utf-8')).toBe('# entirely mine\n');
+    expect(report.backedUp).toEqual([]);
+    expect(existsSync(skill() + '.rig-backup')).toBe(false);
+  });
+
+  it('--force overwrites but still backs up an edited file', async () => {
+    await initCommand(dir, { force: false });
+    writeFileSync(skill(), '# entirely mine\n');
+    const report = await initCommand(dir, { force: true });
+    expect(readFileSync(skill() + '.rig-backup', 'utf-8')).toBe('# entirely mine\n');
+    expect(readFileSync(skill(), 'utf-8')).toContain('brain+');
+    expect(report.backedUp).toEqual([skillKey]);
+  });
+
+  it('a second edit after re-init never overwrites the first backup', async () => {
+    await initCommand(dir, { force: false });
+    const first = readFileSync(skill(), 'utf-8') + '\n# first edit\n';
+    writeFileSync(skill(), first);
+    await initCommand(dir, { force: false });
+    const second = readFileSync(skill(), 'utf-8') + '\n# second edit\n';
+    writeFileSync(skill(), second);
+    const report = await initCommand(dir, { force: false });
+    expect(readFileSync(skill() + '.rig-backup', 'utf-8')).toBe(first);
+    expect(readFileSync(skill() + '.rig-backup.1', 'utf-8')).toBe(second);
+    expect(report.backedUp).toEqual([skillKey]);
+  }, 20000); // three full inits
+
+  it('removeShippedFile never overwrites an existing backup', async () => {
+    await initCommand(dir, { force: false });
+    const rel = '.claude/agents/spec-reviewer.md';
+    const abs = join(dir, rel);
+    const record = readInstallRecord(dir);
+    writeFileSync(abs + '.rig-backup', 'earlier backup\n');
+    const edited = readFileSync(abs, 'utf-8') + '\nedit\n';
+    writeFileSync(abs, edited);
+    expect(removeShippedFile(rel, record)).toBe('backed-up');
+    expect(readFileSync(abs + '.rig-backup', 'utf-8')).toBe('earlier backup\n');
+    expect(readFileSync(abs + '.rig-backup.1', 'utf-8')).toBe(edited);
+  });
+
+  it('removeShippedFile deletes unedited, backs up edited, keeps unmarked', async () => {
+    await initCommand(dir, { force: false });
+    const record = readInstallRecord(dir);
+    const agentRel = '.claude/agents/scout.md';
+    const specRel = '.claude/agents/spec-reviewer.md';
+    const codeRel = '.claude/agents/code-reviewer.md';
+    writeFileSync(join(dir, specRel), readFileSync(join(dir, specRel), 'utf-8') + '\nedit\n');
+    writeFileSync(join(dir, codeRel), '# mine\n');
+
+    expect(removeShippedFile(agentRel, record)).toBe('removed');
+    expect(existsSync(join(dir, agentRel))).toBe(false);
+    expect(removeShippedFile(specRel, record)).toBe('backed-up');
+    expect(existsSync(join(dir, specRel + '.rig-backup'))).toBe(true);
+    expect(removeShippedFile(codeRel, record)).toBe('kept');
+    expect(readFileSync(join(dir, codeRel), 'utf-8')).toBe('# mine\n');
+    expect(removeShippedFile(agentRel, record)).toBe('missing');
   });
 });

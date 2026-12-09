@@ -30,7 +30,10 @@ program
     const projectDir = resolve(options.dir);
     console.log(`Initializing rig in ${projectDir}...`);
     try {
-      await initCommand(projectDir, { force: options.force, broadPermissions: options.broadPermissions });
+      const report = await initCommand(projectDir, { force: options.force, broadPermissions: options.broadPermissions });
+      for (const path of report.backedUp) {
+        console.log(`Backed up edited ${path} to ${path}.rig-backup before replacing it.`);
+      }
     } catch (err) {
       // A known, user-fixable problem gets a one-line message. Anything else
       // keeps its stack trace so an unexpected failure stays debuggable.

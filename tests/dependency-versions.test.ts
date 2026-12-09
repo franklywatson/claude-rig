@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   compareTestedVersions,
   mergeDependencyManifests,
@@ -186,5 +188,29 @@ describe('mergeDependencyManifests', () => {
     expect(renderTestedAgainstLine(merged)).toBe(
       '> **Tested against:** rtk 0.46.0 · graphify 0.9.55 · headroom 0.37.0',
     );
+  });
+});
+
+describe('the checked-in manifest', () => {
+  const root = join(__dirname, '..');
+  const manifest = parseDependencyManifest(
+    JSON.parse(readFileSync(join(root, '.github', 'dependency-versions.json'), 'utf8')),
+  );
+
+  it('has no headroom entry (integration deprecated; the watch must not track it)', () => {
+    expect(manifest.map((t) => t.name)).not.toContain('headroom');
+  });
+
+  it('the README Tested-against line matches the manifest', () => {
+    const readme = readFileSync(join(root, 'README.md'), 'utf8');
+    expect(syncTestedLine(readme, manifest)).toBe(readme);
+    expect(readme).not.toMatch(/Tested against:\*\*.*headroom/);
+  });
+
+  it('superpowers notes record the three mapped skill names', () => {
+    const notes = manifest.find((t) => t.name === 'superpowers')?.notes ?? '';
+    expect(notes).toContain('test-driven-development');
+    expect(notes).toContain('executing-plans');
+    expect(notes).toContain('subagent-driven-development');
   });
 });

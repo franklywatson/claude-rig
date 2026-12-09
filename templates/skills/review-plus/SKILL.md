@@ -1,11 +1,15 @@
 ---
 name: review+
-description: "Invoke AFTER verify+ passes. Wraps superpowers:requesting-code-review with constitutional compliance checklist, stale test validation, and reviewer agent invocation. Two-stage review: spec compliance + code quality."
+description: "Deprecated: use superpowers:requesting-code-review directly (rig's hooks still apply); removed in the next major release. Invoke AFTER verify+ passes. Wraps superpowers:requesting-code-review with constitutional compliance checklist, stale test validation, and reviewer agent invocation. Two-stage review: spec compliance + code quality."
 argument-hint: "[plan file path]"
 user-invocable: true
 ---
 
 <!-- rig-generated -->
+
+<!-- markdownlint-disable-next-line MD041 -->
+> **Deprecated.** Use `superpowers:requesting-code-review` directly; rig's hooks still apply. This
+> skill is removed in the next major release.
 
 # review+ — Compliance Review
 

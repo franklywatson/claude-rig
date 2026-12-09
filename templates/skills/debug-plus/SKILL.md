@@ -1,11 +1,15 @@
 ---
 name: debug+
-description: "Invoke when debugging, fixing bugs, diagnosing failures, or when something is broken, unexpected, or not working as expected. Trigger phrases: 'debug', 'fix bug', 'why is X failing', 'what's wrong with', 'broken', 'diagnose', 'investigate'. Wraps superpowers:systematic-debugging with mandatory scout context harvesting."
+description: "Deprecated: use superpowers:systematic-debugging directly (rig's hooks still apply); removed in the next major release. Invoke when debugging, fixing bugs, diagnosing failures, or when something is broken, unexpected, or not working as expected. Trigger phrases: 'debug', 'fix bug', 'why is X failing', 'what's wrong with', 'broken', 'diagnose', 'investigate'. Wraps superpowers:systematic-debugging with mandatory scout context harvesting."
 argument-hint: "[bug description, error output, or what is broken]"
 user-invocable: true
 ---
 
 <!-- rig-generated -->
+
+<!-- markdownlint-disable-next-line MD041 -->
+> **Deprecated.** Use `superpowers:systematic-debugging` directly; rig's hooks still apply. This
+> skill is removed in the next major release.
 
 # debug+ — Systematic Debugging with Scout Context
 
