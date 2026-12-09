@@ -24,8 +24,9 @@ import { readFileSync } from 'node:fs';
     SessionCache = cache.SessionCache;
     const config = await import('{{RIG_DIST_PATH}}/config.js');
     loadConfig = config.loadConfig;
-  } catch {
-    // rig dist not available — allow the tool call through
+  } catch (err) {
+    // rig dist not available — allow the tool call through (silent unless debugging)
+    if (process.env.RIG_DEBUG) console.error('[rig] pre-tool-use: could not load rig from {{RIG_DIST_PATH}}:', err);
     process.exit(0);
   }
 
@@ -83,8 +84,9 @@ import { readFileSync } from 'node:fs';
       }));
     }
     process.exit(0); // allow
-  }).catch(() => {
-    // Config load failed — allow the tool call through
+  }).catch((err: unknown) => {
+    // Config load or handler failed — allow the tool call through
+    if (process.env.RIG_DEBUG) console.error('[rig] pre-tool-use: config load or handler error:', err);
     process.exit(0);
   });
 })();

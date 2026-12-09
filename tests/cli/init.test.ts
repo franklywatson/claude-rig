@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { initCommand, hookImportBase, commentSafe, RigInstallPathError, readInstallRecord, removeShippedFile, sha256 } from '../../src/cli/init.js';
+import { initCommand, hookImportBase, commentSafe, RigInstallPathError, RigSettingsError, readInstallRecord, removeShippedFile, sha256 } from '../../src/cli/init.js';
 import { createHash } from 'node:crypto';
 import type { ExecFn } from '../../src/session/environment.js';
 
@@ -553,26 +554,158 @@ describe('initCommand', { timeout: 20000 }, () => {
     expect(content).toMatch(/catch.*\n.*process\.exit\(0\)/s);
   });
 
-  // Slow (~4.5s alone); explicit timeout so it survives load at the 5s default.
-  it('prunes old-format hooks from .claude/hooks/ on re-init', async () => {
-    // Simulate old layout: hooks directly in .claude/hooks/ (pre-scripts layout)
-    await initCommand(tempDir, { force: false });
-    const oldHooksDir = join(tempDir, '.claude', 'hooks');
-    // Plant stale old-format files
-    writeFileSync(join(oldHooksDir, 'pre-tool-use.ts'), '// old format');
-    writeFileSync(join(oldHooksDir, 'post-tool-use.ts'), '// old format');
-    writeFileSync(join(oldHooksDir, 'session-start.ts'), '// old format');
+  describe('hook registration recognition (#276)', () => {
+    const exec: ExecFn = () => '';
+    const D = '$' + '{CLAUDE_PROJECT_DIR}';
+    const scriptArg = (s: string) => `"${D}/.claude/hooks/scripts/${s}"`;
+    const rigCmd = (s: string) => `npx tsx ${scriptArg(s)}`;
+    const read = () => JSON.parse(readFileSync(join(tempDir, '.claude/settings.json'), 'utf8')).hooks;
+    const seed = (hooks: unknown) => {
+      mkdirSync(join(tempDir, '.claude'), { recursive: true });
+      writeFileSync(join(tempDir, '.claude/settings.json'), JSON.stringify({ hooks }));
+    };
 
-    // Re-init should remove old-format files but keep scripts/ dir
-    await initCommand(tempDir, { force: false });
+    it('keeps a same-basename team hook in another directory and still adds rig', async () => {
+      const team = { matcher: 'Edit', hooks: [{ type: 'command', command: 'npx tsx ./team/post-tool-use.ts' }] };
+      const flatTeam = { matcher: 'Edit', command: 'node ./team/pre-tool-use.ts' };
+      seed({ PostToolUse: [team], PreToolUse: [flatTeam], SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: 'sh ./team/session-start.ts' }] }] });
+      for (let i = 0; i < 2; i++) {
+        await initCommand(tempDir, { force: false, exec });
+        const hooks = read();
+        expect(hooks.PostToolUse).toEqual([team, { matcher: '', hooks: [{ type: 'command', command: rigCmd('post-tool-use.ts') }] }]);
+        expect(hooks.PreToolUse).toEqual([flatTeam, { matcher: '', hooks: [{ type: 'command', command: rigCmd('pre-tool-use.ts') }] }]);
+        expect(hooks.SessionStart).toHaveLength(2);
+      }
+    });
 
-    // Old files gone
-    expect(existsSync(join(oldHooksDir, 'pre-tool-use.ts'))).toBe(false);
-    expect(existsSync(join(oldHooksDir, 'post-tool-use.ts'))).toBe(false);
-    expect(existsSync(join(oldHooksDir, 'session-start.ts'))).toBe(false);
-    // scripts/ dir still present
-    expect(existsSync(join(oldHooksDir, 'scripts', 'pre-tool-use.ts'))).toBe(true);
-  }, 20000);
+    it('migrates earlier rig launcher forms in place', async () => {
+      const old = (s: string) => `PATH="/old/node/bin:$PATH" /old/node/bin/npx tsx ${scriptArg(s)}`;
+      seed({
+        PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: old('pre-tool-use.ts') }] }],
+        PostToolUse: [{ matcher: '', command: 'npx tsx .claude/hooks/scripts/post-tool-use.ts' }],
+        SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: old('session-start.ts') }] }],
+      });
+      await initCommand(tempDir, { force: false, exec });
+      const hooks = read();
+      for (const [event, s] of [['PreToolUse', 'pre-tool-use.ts'], ['PostToolUse', 'post-tool-use.ts'], ['SessionStart', 'session-start.ts']]) {
+        expect(hooks[event], event).toEqual([{ matcher: '', hooks: [{ type: 'command', command: rigCmd(s) }] }]);
+      }
+    });
+  });
+
+  describe('npx path quoting (#278)', () => {
+    const D = '$' + '{CLAUDE_PROJECT_DIR}';
+    function stubNpx(dirName: string): string {
+      const bin = join(tempDir, dirName, 'bin');
+      mkdirSync(bin, { recursive: true });
+      const npx = join(bin, 'npx');
+      writeFileSync(npx, '#!/bin/sh\necho "ran:$*"\n');
+      chmodSync(npx, 0o755);
+      return npx;
+    }
+    const execFor = (npx: string): ExecFn => (cmd) => (cmd === 'command -v npx' ? `${npx}\n` : '');
+    const readHooks = () => JSON.parse(readFileSync(join(tempDir, '.claude/settings.json'), 'utf8')).hooks;
+    const allCommands = (hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>>) =>
+      Object.values(hooks).flatMap(groups => groups.flatMap(g => g.hooks.map(h => h.command)));
+
+    it.each(['node with space', "it's node"])('generated commands run when node lives in "%s"', async (dirName) => {
+      const npx = stubNpx(dirName);
+      await initCommand(tempDir, { force: false, exec: execFor(npx) });
+      const commands = allCommands(readHooks());
+      expect(commands).toHaveLength(4); // pre, post, session-start, failure
+      for (const command of commands) {
+        const res = spawnSync('sh', ['-c', command], { env: { ...process.env, CLAUDE_PROJECT_DIR: tempDir }, encoding: 'utf8' });
+        expect(res.status, `${command}\n${res.stderr}`).toBe(0);
+        expect(res.stdout).toContain('ran:tsx ');
+      }
+    });
+
+    it('upgrades an earlier unquoted command in place without duplicating', async () => {
+      const npx = stubNpx('node with space');
+      const bin = join(tempDir, 'node with space', 'bin');
+      const unquoted = (s: string) => `PATH="${bin}:$PATH" ${npx} tsx "${D}/.claude/hooks/scripts/${s}"`;
+      mkdirSync(join(tempDir, '.claude'), { recursive: true });
+      writeFileSync(join(tempDir, '.claude/settings.json'), JSON.stringify({ hooks: {
+        PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: unquoted('pre-tool-use.ts') }] }],
+        PostToolUse: [{ matcher: '', hooks: [{ type: 'command', command: unquoted('post-tool-use.ts') }] }],
+        PostToolUseFailure: [{ matcher: 'Bash', hooks: [{ type: 'command', command: unquoted('post-tool-use.ts') }] }],
+      } }));
+      for (let i = 0; i < 2; i++) {
+        await initCommand(tempDir, { force: false, exec: execFor(npx) });
+        const hooks = readHooks();
+        expect(hooks.PreToolUse).toHaveLength(1);
+        expect(hooks.PostToolUse).toHaveLength(1);
+        expect(hooks.PostToolUseFailure).toHaveLength(1);
+        for (const command of allCommands(hooks)) expect(command).toContain(`'${npx}' tsx`);
+      }
+    });
+  });
+
+  describe('invalid .claude/settings.json (#280)', () => {
+    const exec: ExecFn = () => '';
+    it.each([['invalid JSON', '{ "hooks": {},\n}'], ['an array', '[]'], ['null', 'null'], ['empty file', '']])(
+      'rejects %s before writing anything', async (_label, content) => {
+        mkdirSync(join(tempDir, '.claude'), { recursive: true });
+        const settingsPath = join(tempDir, '.claude', 'settings.json');
+        writeFileSync(settingsPath, content);
+
+        const err = await initCommand(tempDir, { force: false, exec }).then(() => null, (e: unknown) => e);
+
+        expect(err).toBeInstanceOf(RigSettingsError);
+        expect((err as Error).message).toContain(settingsPath);
+        expect((err as Error).message).toMatch(/nothing was changed/i);
+        expect((err as Error).message).not.toContain('\n');
+        expect(readFileSync(settingsPath, 'utf8')).toBe(content);
+        expect(readdirSync(join(tempDir, '.claude'))).toEqual(['settings.json']);
+        expect(readdirSync(tempDir).sort()).toEqual(['.claude']);
+      });
+  });
+
+  describe('legacy .claude/hooks/ cleanup', () => {
+    const quickExec: ExecFn = () => '';
+    const earlierHeader = (name: string) =>
+      `#!/usr/bin/env node\n/**\n * rig: ${name} hook\n * Project: demo\n * Generated: 2026-03-01\n *\n * Config: .harness.yaml\n */\nimport { x } from 'rig/y.js';\n`;
+    const watermarked = (name: string) =>
+      `#!/usr/bin/env node\n/**\n * @rig-generated\n * rig: ${name} hook\n * Project: demo\n */\nimport { createRequire } from 'node:module';\n`;
+    const handWritten = `#!/usr/bin/env node\n// Team hook: blocks force pushes\nimport { execSync } from 'node:child_process';\nexecSync('true');\n`;
+
+    it('migrates away genuine old generated hooks (earlier header and watermark)', async () => {
+      await initCommand(tempDir, { force: false, exec: quickExec });
+      const oldDir = join(tempDir, '.claude', 'hooks');
+      writeFileSync(join(oldDir, 'pre-tool-use.ts'), earlierHeader('PreToolUse'));
+      writeFileSync(join(oldDir, 'post-tool-use.ts'), watermarked('PostToolUse'));
+      writeFileSync(join(oldDir, 'session-start.ts'), earlierHeader('SessionStart'));
+
+      await initCommand(tempDir, { force: false, exec: quickExec });
+
+      for (const f of ['pre-tool-use.ts', 'post-tool-use.ts', 'session-start.ts']) {
+        expect(existsSync(join(oldDir, f)), f).toBe(false);
+      }
+      expect(existsSync(join(oldDir, 'scripts', 'pre-tool-use.ts'))).toBe(true);
+    });
+
+    it('keeps hand-written files with the same names and reports them', async () => {
+      await initCommand(tempDir, { force: false, exec: quickExec });
+      const oldDir = join(tempDir, '.claude', 'hooks');
+      for (const f of ['pre-tool-use.ts', 'post-tool-use.ts', 'session-start.ts']) {
+        writeFileSync(join(oldDir, f), handWritten);
+      }
+      const lines: string[] = [];
+      const orig = console.log;
+      console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+      try {
+        await initCommand(tempDir, { force: false, exec: quickExec });
+      } finally {
+        console.log = orig;
+      }
+
+      for (const f of ['pre-tool-use.ts', 'post-tool-use.ts', 'session-start.ts']) {
+        expect(readFileSync(join(oldDir, f), 'utf-8'), f).toBe(handWritten);
+      }
+      expect(lines.join('\n')).toContain(join(oldDir, 'pre-tool-use.ts'));
+      expect(lines.join('\n')).toMatch(/not generated by rig/);
+    });
+  });
 
   it('overwrites stale hook scripts without --force', async () => {
     // First init

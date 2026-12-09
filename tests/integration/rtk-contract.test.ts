@@ -84,6 +84,17 @@ describe.skipIf(!RTK)('rtk rewrite exit-code contract (installed binary)', () =>
     expect(diagLines).toEqual([]);
   });
 
+  it('rewrites a compound command segment by segment end-to-end', () => {
+    const diagLines: string[] = [];
+    const execRewrite = makeDefaultExecRewrite(line => diagLines.push(line));
+    const result = execRewrite(RTK!, ['rewrite', 'grep -rn foo src | head -20']);
+
+    expect(result).not.toBeNull();
+    expect(result!.command.startsWith('rtk grep')).toBe(true);
+    expect(result!.command.endsWith('| head -20')).toBe(true);
+    expect(diagLines).toEqual([]);
+  });
+
   it('makeDefaultExecRewrite recovers a grep rewrite end-to-end', () => {
     const diagLines: string[] = [];
     const execRewrite = makeDefaultExecRewrite(line => diagLines.push(line));

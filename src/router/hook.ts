@@ -130,10 +130,17 @@ export function tryRtkRewrite(
   rtkPath: string,
   execRewrite: ExecRewriteFn = defaultExecRewrite,
 ): { command: string; autoAllow: boolean } | null {
-  // Only attempt rewrite for commands rtk is designed to handle
-  const binary = command.trimStart().split(/\s+/)[0] ?? '';
-  if (!RTK_PREFIXES.some(p => command.trimStart().startsWith(p)) && binary !== 'git') {
-    return null;
+  // Multi-line commands (heredocs, scripts) are never handed to rtk: a
+  // segment-by-segment rewrite cannot be trusted across line boundaries.
+  if (/[\r\n]/.test(command)) return null;
+  // Single commands: only attempt rewrite for commands rtk is designed to
+  // handle. Compound commands go to rtk as-is — rtk rewrites segment by
+  // segment and any segment (e.g. after `cd x &&`) may be rewritable.
+  if (!isCompoundCommand(command)) {
+    const binary = command.trimStart().split(/\s+/)[0] ?? '';
+    if (!RTK_PREFIXES.some(p => command.trimStart().startsWith(p)) && binary !== 'git') {
+      return null;
+    }
   }
   const rewrite = execRewrite(rtkPath, ['rewrite', command]);
   if (!rewrite || rewrite.command === command) return null;
@@ -320,9 +327,11 @@ export function handlePreToolUse(
     }
   }
 
-  // Step 3: Transparent rewrite via rtk for Bash commands (skip compound commands)
+  // Step 3: Transparent rewrite via rtk for Bash commands. Compound commands
+  // (pipes, &&, ||, ;) are included: rtk rewrite handles them segment by
+  // segment and its exit code still decides autoAllow. Blocks above already won.
   if (tool === 'Bash' && typeof args.command === 'string') {
-    if (env.rtkAvailable && env.rtkPath && !isCompoundCommand(args.command)) {
+    if (env.rtkAvailable && env.rtkPath) {
       const rewrite = tryRtkRewrite(args.command, env.rtkPath, resolvedOptions.execRewrite);
       if (rewrite) {
         // Exact rewrite count, incremented at emission — independent of

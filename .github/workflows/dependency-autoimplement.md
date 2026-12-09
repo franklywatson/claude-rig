@@ -4,16 +4,40 @@ on:
   workflow_dispatch:
   permissions:
     issues: read
+    pull-requests: read
   steps:
+    # Quota gate: the engine shares a weekly/monthly provider quota, and an
+    # agent run that only rediscovers "everything is served" still burns
+    # several minutes of model calls (Dec 2026: daily noop runs exhausted
+    # the quota -> 429s in #288-#290). Start the agent only when at least
+    # one issue survives the same filters the prompt applies:
+    #   1. supersession: newest issue per tool/package only
+    #   2. served: not referenced by Closes/Fixes/Resolves in an open
+    #      deps/ or security/ PR
+    #   3. cool-down: the sweep's own comment (github-actions) is not the
+    #      latest comment from the last 7 days (re-check at most weekly)
     - name: Check for implementable issues
       id: check_backlog
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        dep=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label dependency-update --json number --jq 'length')
-        sec=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label security-update --json number --jq 'length')
-        echo "open dependency-update=$dep security-update=$sec"
-        if [ "$((dep + sec))" -gt 0 ]; then
+        set -euo pipefail
+        issues=$( { gh issue list --repo "$GITHUB_REPOSITORY" --state open --label dependency-update --limit 100 --json number,title,labels,comments; gh issue list --repo "$GITHUB_REPOSITORY" --state open --label security-update --limit 100 --json number,title,labels,comments; } | jq -s 'add | unique_by(.number)')
+        served=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json headRefName,body --jq '[.[] | select(.headRefName | test("^(deps|security)/")) | (.body // "") | scan("(?i)\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #([0-9]+)") | .[0] | tonumber] | unique')
+        cutoff=$(( $(date -u +%s) - 7 * 86400 ))
+        actionable=$(jq -c -n --argjson issues "$issues" --argjson served "$served" --argjson cutoff "$cutoff" '
+          def key: (.title | sub("^\\[(dep|vuln)-watch\\] "; "")) as $t
+            | if ([.labels[].name] | index("security-update")) then "sec:" + ($t | split(":")[0] | ascii_downcase)
+              else "dep:" + ($t | split(" ")[0] | ascii_downcase) end;
+          [ $issues | group_by(key)[] | max_by(.number)
+            | select(.number as $n | $served | index($n) | not)
+            | select((.comments | last) as $c
+                | $c == null
+                  or ($c.author.login | test("^github-actions") | not)
+                  or (($c.createdAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) < $cutoff))
+            | .number ]')
+        echo "open=$(jq -c '[.[].number]' <<<"$issues") served=$served actionable=$actionable"
+        if [ "$(jq 'length' <<<"$actionable")" -gt 0 ]; then
           echo "has_issues=true" >> "$GITHUB_OUTPUT"
         else
           echo "has_issues=false" >> "$GITHUB_OUTPUT"
@@ -124,6 +148,11 @@ layer that catches that.
 4. Take at most 2 issues (hard limit — safe-outputs allows 2 PRs per run),
    oldest first. Run the implement procedure below for each.
 5. If nothing remains implementable after steps 2-3, invoke `noop`.
+6. Cool-down: do not post another re-check comment on an issue whose
+   latest comment is this sweep's own and is under 7 days old (an
+   unfixable-upstream advisory needs at most a weekly re-check). The
+   pre-activation gate applies the same rule, so such issues only reach
+   you when another issue is actionable.
 
 ## Implement procedure (per issue)
 

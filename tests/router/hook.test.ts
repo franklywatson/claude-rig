@@ -699,3 +699,73 @@ describe('handlePreToolUse test-scope check', () => {
     });
   });
 });
+
+describe('rtk rewrite of compound Bash commands (Step 3)', () => {
+  let cache: SessionCache;
+  let config: HarnessConfig;
+
+  beforeEach(() => {
+    cache = new SessionCache();
+    config = structuredClone(DEFAULT_CONFIG);
+    cache.setEnvironment(makeEnv({ rtkAvailable: true, rtkPath: '/usr/bin/rtk' }));
+  });
+
+  afterEach(() => {
+    const p = sessionCachePath(process.cwd());
+    if (existsSync(p)) unlinkSync(p);
+  });
+
+  it('hands a pipeline to rtk and keeps the exit-3 no-auto-allow verdict', () => {
+    const seen: string[][] = [];
+    const result = handlePreToolUse('Bash', { command: 'grep -rn foo src | head -20' }, cache, config, undefined, (_p, a) => {
+      seen.push(a);
+      return { command: 'rtk grep -rn foo src | head -20', autoAllow: false };
+    });
+    expect(seen).toEqual([['rewrite', 'grep -rn foo src | head -20']]);
+    expect(result).toMatchObject({
+      type: 'rewrite',
+      command: 'rtk grep -rn foo src | head -20',
+      original: 'grep -rn foo src | head -20',
+      autoAllow: false,
+    });
+  });
+
+  it('auto-allows a && chain when rtk exits 0', () => {
+    const result = handlePreToolUse('Bash', { command: 'ls src && cat README.md' }, cache, config, undefined,
+      () => ({ command: 'rtk ls src && rtk read README.md', autoAllow: true }));
+    expect(result).toMatchObject({ type: 'rewrite', command: 'rtk ls src && rtk read README.md', autoAllow: true });
+  });
+
+  it('offers a compound command that does not start with an rtk-handled binary', () => {
+    const result = handlePreToolUse('Bash', { command: 'cd src && grep -rn foo .' }, cache, config, undefined,
+      () => ({ command: 'cd src && rtk grep -rn foo .', autoAllow: false }));
+    expect(result).toMatchObject({ type: 'rewrite', command: 'cd src && rtk grep -rn foo .' });
+  });
+
+  it('passes the compound command through when rtk declines (exit 1)', () => {
+    const result = handlePreToolUse('Bash', { command: 'npm test 2>&1 | tail -20' }, cache, config, undefined, () => null);
+    expect(result).toBeNull();
+    expect(cache.getMetricCounters().rtkRewrites).toBe(0);
+  });
+
+  it('counts a compound rewrite in the rtkRewrites counter', () => {
+    handlePreToolUse('Bash', { command: 'ls src && cat README.md' }, cache, config, undefined,
+      () => ({ command: 'rtk ls src && rtk read README.md', autoAllow: true }));
+    expect(cache.getMetricCounters().rtkRewrites).toBe(1);
+  });
+
+  it('never hands a multi-line command (heredoc / script) to rtk', () => {
+    const mustNotRun = (): never => { throw new Error('rtk rewrite must not be called for a newline command'); };
+    const heredoc = 'git commit -F - <<EOF\nmsg\nEOF';
+    expect(handlePreToolUse('Bash', { command: heredoc }, cache, config, undefined, mustNotRun)).not.toMatchObject({ type: 'rewrite' });
+    const script = 'ls src\ngrep foo bar | head';
+    expect(handlePreToolUse('Bash', { command: script }, cache, config, undefined, mustNotRun)).not.toMatchObject({ type: 'rewrite' });
+  });
+
+  it('still blocks a destructive segment instead of rewriting', () => {
+    const mustNotRun = (): never => { throw new Error('rtk rewrite must not run when a block applies'); };
+    const result = handlePreToolUse('Bash', { command: 'echo ok && sed -i s/a/b/ f' }, cache, config, undefined, mustNotRun);
+    expect(result).toMatchObject({ level: 'block' });
+    expect(cache.getMetricCounters().rtkRewrites).toBe(0);
+  });
+});

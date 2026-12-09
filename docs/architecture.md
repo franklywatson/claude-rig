@@ -65,12 +65,15 @@ PreToolUse Hook (handlePreToolUse)
   +--------------------------------------+
   | Step 3: rtk transparent rewrite      |
   |   rtk available? -> redirect rtk     |
+  |   compound ok (rtk rewrites per      |
+  |   segment); newline -> skip          |
   +--------------------------------------+
      |
   +--------------------------------------+
   | Step 4: No match -> pass through     |
   |   4b: compound command -> skip       |
-  |       advisory (blocks already won)  |
+  |       advisory (blocks already won;  |
+  |       Step 3 may still have rewritten)|
   +--------------------------------------+
      |
   +--------------------------------------+
@@ -191,11 +194,20 @@ Anything outside the protocol (exit 3 without output, other exit codes,
 signals, ENOENT) is appended as a JSON line to
 `/tmp/rig-rtk-rewrite-failures.log` so silent fallthroughs are
 debuggable in the field. Set `RIG_DEBUG=1` to log expected declines too.
-Compound commands (pipes, `&&`, `;`) skip the rewrite entirely — the router
-cannot safely rewrite one segment of a pipeline. Blocks are different:
-destructive operations (`sed -i`, awk redirects) are detected in **every**
-quote-aware segment of a compound command, so `echo ok && sed -i ...` is
-blocked even though it would never be rewritten.
+Compound commands (pipes, `&&`, `||`, `;`) are handed to `rtk rewrite` like
+any other command: rtk rewrites them segment by segment (`grep -rn foo src |
+head -20` becomes `rtk grep -rn foo src | head -20`) and leaves segments it has
+no equivalent for untouched, or declines the whole command (exit 1). Rig does
+not split the command itself, and rtk's exit code still decides approval for
+the **whole** command: exit 0 auto-allows, exit 3 rewrites without a
+permission decision. Commands containing a newline (heredocs, multi-line
+scripts) are never handed to rtk. Python rewriting (Step 2) and the jcodemunch
+divert (Step 2.5) remain single-command only, and compound commands still skip
+the Step 4b advisory. Blocks are evaluated before any rewrite: destructive
+operations (`sed -i`, awk redirects) are detected in **every** quote-aware
+segment of a compound command, so `echo ok && sed -i ...` is blocked, never
+rewritten. Each emitted rewrite, compound or not, increments the
+`rtkRewrites` counter.
 
 ### Branch discipline (commit-time)
 
@@ -280,12 +292,17 @@ session (`cache.shouldAdvise` with a period large enough to make repeats rare),
 changes no phase, and `rules.workflow.skill_pointers` (`advise` | `silent`,
 default `advise`; `block` behaves as `advise`) turns them off.
 
-Claude Code sends failed Bash calls to `PostToolUseFailure`. The same script
-reads the payload's `error` field and checks single test commands for zero-defect
-violations. A failure without a named diagnostic reports the last five non-empty
+Claude Code sends failed Bash calls to `PostToolUseFailure`. A top-level
+`is_interrupt: true` makes the hook exit silently before reading the session
+cache, even if the test runner already printed a named failure.
+Otherwise the script reads the payload's `error` field and checks single test
+commands for zero-defect violations.
+A failure without a named diagnostic reports the last five non-empty
 lines. The failure handler reads the cached phase and changed files without
-recording a tool use. Compound commands such as `npm test && npm run lint` are
-skipped because either step could have failed.
+recording a tool use. For `npm run build && npm test`, `npm test && npm run lint`
+and `npx vitest run && npm run lint`, a failed file in the expected test section
+can trigger a fixed advisory at exit 0. Run the test step separately to confirm
+its exit status. These three chains stay quiet under `unrelated_errors: silent`.
 
 A fourth check, `checkTestScope` (`src/enforcement/test-scope.ts`), runs in
 the **PreToolUse** hook rather than this pipeline: its output is a scoped-run
@@ -311,6 +328,17 @@ versions' advisories were invisible to the agent.
 grace period, source edits without corresponding test edits trigger a warning.
 The source's creation turn is exempt -- you don't get flagged for the edit you
 just made.
+
+**Scoping, dedupe and cap:** only files inside the project root (the hook's
+cwd) are recorded, and not files inside a nested worktree or repository -- a
+path under `.worktrees/` or `.claude/worktrees/`, or below any directory
+between the file and the root that contains a `.git` entry
+(`src/enforcement/project-scope.ts`; the existence probe is injectable). Only
+code files classify as source: text, markdown, JSON, YAML, dotfiles and lockfiles
+are never tracked. The advisory lists each file once, with its most recent edit
+turn, newest first, capped at 5 files followed by `…and N more`. The
+`staleSetKey` suppression is unchanged: the advisory re-emits only when the
+deduplicated stale set changes.
 
 **Turn model (cross-process):** hooks run as separate processes, so each
 invocation builds a fresh `FileTracker` — an in-memory turn counter alone
@@ -350,6 +378,11 @@ reference them dynamically instead of hardcoding assumptions.
 Parses test output (vitest, jest, pytest patterns) for failure indicators. Classifies as pass, fail,
 or unknown. Supports pre-existing failure classification via `git diff` — failures in untouched
 files are reported separately from regressions based on `zero_defect.unrelated_errors` config.
+The changed-files list is not trusted from the session-start snapshot: when a test
+command's output shows a failure (or the command exits non-zero), the hook re-reads
+`git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` through
+the injectable `ExecFn`, stores the result in the session cache, and falls back to the
+stored snapshot if git fails. Green runs make no git calls.
 
 When rig checks a standalone test command, it filters reporter titles, command
 echoes and numbered source excerpts before looking for diagnostics. For example,
@@ -715,8 +748,11 @@ working transport in priority order:
 
 The winning transport is recorded on `Environment.jcodemunchTransport` and
 reused verbatim for session-start auto-indexing — it is never re-derived.
-CWD-to-repo matching prefers exact `source_root` paths from `list_repos`,
-falling back to strict basename equality. The MCP `initialize` response's
+CWD-to-repo matching prefers exact `source_root` paths from `list_repos`
+(compared by canonical path, so symlinked or differently-cased spellings of one
+directory match), falling back to strict basename equality only for entries
+that carry no `source_root` — an entry pointing at another checkout never
+matches a same-named directory. The MCP `initialize` response's
 `protocolVersion` is validated (warn-only), and rtk/graphify versions are
 probed for diagnostics (graphify warns outside its tested range).
 
@@ -773,12 +809,31 @@ suppresses the hint; outside a git repo it is a no-op. The same
 Step 1.6). `checkWorktreeSuggestion` remains as a deprecated wrapper over the
 default config.
 
+### Hook load failures
+
+Hooks remain fail-open when rig cannot be imported (exit 0). The session-start
+hook prints one stderr line naming the rig path it tried and also emits it as
+`additionalContext`, so the agent knows routing and enforcement are off. The
+pre/post-tool-use hooks log load and handler errors to stderr only under
+`RIG_DEBUG`. The text lives in the generated hooks, so it reaches a project
+only after re-running `rig init --force`.
+
 ### CLI (`src/cli/`)
 
 `initCommand()` generates hooks, skills, agents, and config from templates via
 `renderTemplate()` (`{{VAR}}` substitution). Registers hooks in
 `.claude/settings.json` via `updateSettingsJson()` (idempotent, preserves
-existing settings).
+existing settings). An existing settings file is read and validated (valid JSON,
+object at the top level) before anything is written; otherwise `RigSettingsError`
+aborts init with a one-line message and no files changed. Rig recognises its own
+earlier registrations by the exact generated command forms (bare or
+`PATH="<dir>:$PATH"`-prefixed npx launcher plus the current or earlier flat script
+path), so a project's own hook that merely shares a file name is left alone. The
+resolved npx path is single-quoted when it holds characters beyond plain path
+characters (a space, for example), and an earlier unquoted spelling is upgraded in
+place. The legacy `.claude/hooks/<name>.ts` cleanup removes only files carrying
+the `@rig-generated` watermark or the earlier generated header; other files are
+kept and named in the init output.
 
 ---
 

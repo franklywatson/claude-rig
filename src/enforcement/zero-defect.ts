@@ -25,6 +25,11 @@ const FAILURE_PATTERNS = [
   /\b\d+ failed\b/,
 ];
 
+/** True when test output contains a failure indicator (same patterns as checkZeroDefect). */
+export function hasTestFailure(testOutput: string): boolean {
+  return FAILURE_PATTERNS.some(p => p.test(testOutput));
+}
+
 const FAILURE_LINE_PATTERNS = [
   /^\s*(FAIL|FAILED)\s+/,
   /^\s*ERROR\s+/,

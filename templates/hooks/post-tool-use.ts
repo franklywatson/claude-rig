@@ -30,8 +30,9 @@ import { execSync } from 'node:child_process';
     SessionCache = cache.SessionCache;
     const config = await import('{{RIG_DIST_PATH}}/config.js');
     loadConfig = config.loadConfig;
-  } catch {
-    // rig dist not available — exit cleanly
+  } catch (err) {
+    // rig dist not available — exit cleanly (silent unless debugging)
+    if (process.env.RIG_DEBUG) console.error('[rig] post-tool-use: could not load rig from {{RIG_DIST_PATH}}:', err);
     process.exit(0);
   }
 
@@ -46,6 +47,9 @@ import { execSync } from 'node:child_process';
     process.exit(0);
   }
 
+  const isFailure = input.hook_event_name === 'PostToolUseFailure';
+  if (isFailure && input.tool_name === 'Bash' && input.is_interrupt === true) return;
+
   const cache = new SessionCache(cwd, input.session_id);
   const tracker = new FileTracker();
 
@@ -56,9 +60,8 @@ import { execSync } from 'node:child_process';
 
   loadConfig(resolve(cwd, '.harness.yaml')).then((config: any) => {
     // Successful Bash calls carry output in tool_response. Failed calls carry it in error.
-    const isFailure = input.hook_event_name === 'PostToolUseFailure';
     const result = isFailure
-      ? handlePostToolUseFailure(input.tool_name, input.tool_input ?? {}, input.error, cache, config)
+      ? handlePostToolUseFailure(input.tool_name, input.tool_input ?? {}, input.error, cache, config, execFn)
       : handlePostToolUse(input.tool_name, input.tool_input, tracker, cache, config, execFn, input.tool_response);
 
     if (result) {
@@ -81,8 +84,9 @@ import { execSync } from 'node:child_process';
       }));
     }
     process.exit(0);
-  }).catch(() => {
-    // Config load failed — exit cleanly
+  }).catch((err: unknown) => {
+    // Config load or handler failed — exit cleanly
+    if (process.env.RIG_DEBUG) console.error('[rig] post-tool-use: config load or handler error:', err);
     process.exit(0);
   });
 })();

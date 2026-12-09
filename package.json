@@ -1,6 +1,6 @@
 {
   "name": "rig",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "description": "Agent harness that enforces tool routing, skill chains, and multi-agent discipline in Claude Code",
   "type": "module",
   "main": "dist/cli/index.js",
@@ -19,7 +19,9 @@
     "sync:versions": "tsx scripts/sync-tested-versions.ts",
     "settle:deps": "tsx scripts/settle-deps-conflict.ts",
     "lint": "tsc --noEmit",
-    "lint:md": "markdownlint-cli2 '**/*.md'"
+    "lint:md": "markdownlint-cli2 '**/*.md'",
+    "bench:tools": "tsx bench/tool-layer/run.ts",
+    "bench:jm": "tsx bench/tool-layer/run-jm.ts"
   },
   "keywords": [
     "claude-code",
@@ -28,12 +30,12 @@
   ],
   "license": "MIT",
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.1",
-    "markdownlint-cli2": "^0.24.0",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "markdownlint-cli2": "^0.24.2",
     "tsx": "^4.23.15",
     "typescript": "^5.7.0",
-    "vite": "^8.3.6",
+    "vite": "^8.4.0",
     "vitest": "^5.0.1"
   },
   "dependencies": {

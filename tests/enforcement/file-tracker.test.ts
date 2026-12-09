@@ -8,6 +8,16 @@ describe('FileTracker', () => {
     tracker = new FileTracker();
   });
 
+  describe('classifyFile non-code', () => {
+    it.each(['notes.txt', 'README.md', 'a.json', 'log.jsonl', '.gitignore', 'package-lock.json', 'yarn.lock'])('%s is other', (f) => {
+      expect(new FileTracker().classifyFile(f)).toBe('other');
+    });
+    it('keeps code as source', () => {
+      expect(new FileTracker().classifyFile('src/a.ts')).toBe('source');
+      expect(new FileTracker().classifyFile('app/main.py')).toBe('source');
+    });
+  });
+
   describe('classifyFile', () => {
     it('classifies .test.ts files as test', () => {
       expect(tracker.classifyFile('tests/router/resolver.test.ts')).toBe('test');

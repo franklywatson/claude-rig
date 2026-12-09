@@ -71,9 +71,14 @@ box stays unchecked.
 ## dependency-autoimplement (issues -> PRs, automatic)
 
 **Trigger:** daily (fuzzy `around 09:00`) + manual dispatch. A
-deterministic pre-activation step skips the whole run when no open
-`dependency-update`/`security-update` issue exists — empty days cost no
-agent credits.
+deterministic pre-activation step skips the whole run unless at least one
+issue is actionable: after collapsing supersessions (newest issue per
+tool/package), it drops issues referenced by `Closes|Fixes|Resolves #N` in
+an open `deps/`/`security/` PR, and issues whose latest comment is the
+sweep's own and under 7 days old. Days with nothing actionable cost no
+agent credits. The engine shares a weekly/monthly provider quota; before
+this gate (Dec 2026) daily runs that only rediscovered "everything is
+served" exhausted it and the watchers failed with HTTP 429 (#288-#290).
 
 The sweep drains the watcher backlog into PRs with **no human trigger**
 (the `/implement` slash command remains as the manual retry/override).

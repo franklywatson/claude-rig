@@ -40,7 +40,7 @@ to reach for, and what each is saving you. Rig carries it instead:
 Rig installs the cockpit into a Claude Code project:
 
 - **Tool Router** -- intercepts shell commands via PreToolUse hooks, transparently rewrites
-  `grep`/`find`/`cat`/`git` to rtk when available (via `updatedInput` paired with `permissionDecision: "allow"`;
+  `grep`/`find`/`cat`/`git` (including inside pipes and `&&` chains) to rtk when available (via `updatedInput` paired with `permissionDecision: "allow"`;
   the rewrite was applied in both default and `bypassPermissions` modes when tested on Claude Code 2.1.328);
   advises on native Read/Grep/Glob when jcodemunch is indexed;
   diverts high-value Bash reads/searches (big-file `cat`, identifier `grep`) to jcodemunch instead of rtk
@@ -57,7 +57,7 @@ Rig installs the cockpit into a Claude Code project:
   for context injection, enriched with graphify relationship data (god nodes,
   module communities, dependency paths) when available
 
-> **Tested against:** rtk 1.2.1 · jcodemunch-mcp ~1.108.x · graphify 0.9.111 · superpowers 7.0.2
+> **Tested against:** rtk 1.3.0 · jcodemunch-mcp ~1.108.x · graphify 0.9.124 · superpowers 7.0.2
 > This line is generated from [`.github/dependency-versions.json`](.github/dependency-versions.json)
 > (the machine-checkable source of truth, including each tool's repo coordinates).
 > To bump a tested version, edit the manifest and run `npm run sync:versions` — don't edit the line by hand.

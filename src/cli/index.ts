@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
-import { initCommand, RigInstallPathError } from './init.js';
+import { initCommand, RigInstallPathError, RigSettingsError } from './init.js';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +37,7 @@ program
     } catch (err) {
       // A known, user-fixable problem gets a one-line message. Anything else
       // keeps its stack trace so an unexpected failure stays debuggable.
-      if (err instanceof RigInstallPathError) {
+      if (err instanceof RigInstallPathError || err instanceof RigSettingsError) {
         console.error(`rig init failed: ${err.message}`);
         process.exit(1);
       }

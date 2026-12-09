@@ -4,7 +4,8 @@ import { SessionCache } from '../session/cache.js';
 import type { EnforcementViolation, HarnessConfig } from '../types.js';
 import { checkStaleTests, staleSetKey } from './stale-test.js';
 import { checkConstitutional } from './constitutional.js';
-import { checkZeroDefect, clipDiagnostic, filterTestOutput, isNamedFailureLine } from './zero-defect.js';
+import { checkZeroDefect, hasTestFailure, clipDiagnostic, filterTestOutput, isNamedFailureLine } from './zero-defect.js';
+import { checkCompoundTestFailure } from './compound-test.js';
 import { isSingleTestCommand } from './test-command.js';
 import {
   incrementMetric,
@@ -12,6 +13,7 @@ import {
   captureGraphifyStatsViaReport,
 } from '../session/metrics.js';
 import type { ExecFn } from '../session/metrics.js';
+import { isInProject, type ExistsFn } from './project-scope.js';
 import { isShellQuotablePath } from '../shell-path.js';
 
 // Re-exported: the guard moved to src/shell-path.ts so lower layers can use it
@@ -62,13 +64,41 @@ export function handlePostToolUse(
   config: HarnessConfig,
   execFn?: ExecFn,
   toolResponse?: unknown,
+  scope?: ProjectScope,
 ): EnforcementViolation | null {
   // Batch every cache mutation this invocation makes (turn counter,
   // edited-file sets, turn-stamped history, stale key, metric counters) into a
   // single session-cache file write instead of one write per setter.
   return cache.transaction(() =>
-    runPostToolChecks(tool, args, tracker, cache, config, execFn, toolResponse),
+    runPostToolChecks(tool, args, tracker, cache, config, execFn, toolResponse, scope),
   );
+}
+
+/** Project-scope inputs for stale-test tracking; both default to the real environment. */
+export interface ProjectScope {
+  projectRoot?: string;
+  exists?: ExistsFn;
+}
+
+/**
+ * Re-read the live changed-files list (tracked changes vs HEAD plus untracked
+ * files) so unrelated_errors classification sees edits made after session
+ * start. Falls back to the stored snapshot when git is unavailable or fails.
+ */
+function refreshChangedFiles(cache: SessionCache, execFn?: ExecFn): string[] {
+  const snapshot = cache.getChangedFiles();
+  if (!execFn) return snapshot;
+  try {
+    const lines = (cmd: string) => execFn(cmd, { timeout: 5000 }).split('\n').map(l => l.trim()).filter(Boolean);
+    const live = [...new Set([
+      ...lines('git diff --name-only HEAD'),
+      ...lines('git ls-files --others --exclude-standard'),
+    ])];
+    cache.setChangedFiles(live);
+    return live;
+  } catch {
+    return snapshot;
+  }
 }
 
 /** A failed Bash call carries its output in error. Only read session state here. */
@@ -78,11 +108,13 @@ export function handlePostToolUseFailure(
   error: unknown,
   cache: SessionCache,
   config: HarnessConfig,
+  execFn?: ExecFn,
 ): EnforcementViolation | null {
   if (tool !== 'Bash' || typeof error !== 'string' ||
-      typeof args.command !== 'string' || !isSingleTestCommand(args.command)) return null;
+      typeof args.command !== 'string') return null;
+  if (!isSingleTestCommand(args.command)) return checkCompoundTestFailure(args.command, error, config);
 
-  const changed = cache.getChangedFiles();
+  const changed = refreshChangedFiles(cache, execFn);
   const phase = cache.getCurrentPhase();
   const { diagnostics, context } = filterTestOutput(error, 'failure');
   const violation = checkZeroDefect(diagnostics.join('\n'), config, changed.length ? changed : undefined, phase);
@@ -106,6 +138,7 @@ function runPostToolChecks(
   config: HarnessConfig,
   execFn?: ExecFn,
   toolResponse?: unknown,
+  scope?: ProjectScope,
 ): EnforcementViolation | null {
   const metric = incrementMetric(tool, args);
   if (metric) {
@@ -162,7 +195,9 @@ function runPostToolChecks(
     // (nextTurn) past the cache counter; the effective turn is the max.
     tracker.setTurn(Math.max(turn, tracker.getTurn()));
 
-    if (filePath) {
+    const root = scope?.projectRoot ?? process.cwd();
+    // Only files inside the project (and outside nested worktrees) are tracked.
+    if (filePath && isInProject(filePath, root, scope?.exists)) {
       tracker.recordEdit(filePath);
 
       // Persist to the session cache: hooks run as separate processes, so the
@@ -174,8 +209,10 @@ function runPostToolChecks(
         cache.addEditedFile(filePath, category);
         cache.recordEditTurn(filePath, turn);
       }
+    }
 
-      // Constitutional check on edited test files. Edit delivers the inserted
+    if (filePath) {
+      // Constitutional (not project-scoped: a mock in any edited stack test matters) check on edited test files. Edit delivers the inserted
       // text in `new_string`; Write delivers the full file body in `content`.
       // Read both or Write-created files skip the check entirely.
       const content = (args.content as string) ?? (args.new_string as string) ?? '';
@@ -200,9 +237,11 @@ function runPostToolChecks(
     if (/vitest|jest|pytest|mocha/.test(command)) {
       const output = extractBashOutput(toolResponse, args);
       if (output) {
-        const changedFiles = cache.getChangedFiles();
+        const checked = isSingleTestCommand(command) ? filterTestOutput(output, 'success').diagnostics.join('\n') : output;
+        // Only a failing run needs the live list; green runs make no git calls.
+        const changedFiles = hasTestFailure(checked) ? refreshChangedFiles(cache, execFn) : cache.getChangedFiles();
         const zeroDefect = checkZeroDefect(
-          isSingleTestCommand(command) ? filterTestOutput(output, 'success').diagnostics.join('\n') : output,
+          checked,
           config,
           changedFiles.length > 0 ? changedFiles : undefined,
           cache.getCurrentPhase(),

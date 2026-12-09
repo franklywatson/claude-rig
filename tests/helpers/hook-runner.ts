@@ -25,6 +25,7 @@ export function runHook(
   hookScriptPath: string,
   input: Record<string, unknown>,
   cwd: string,
+  extraEnv: Record<string, string> = {},
 ): Promise<HookResult> {
   return new Promise((resolve, reject) => {
     // Strip V8 coverage env vars to prevent coverage instrumentation
@@ -41,7 +42,7 @@ export function runHook(
     const child = spawn(process.execPath, [TSX_BIN, hookScriptPath], {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...cleanEnv, NODE_NO_WARNINGS: '1' },
+      env: { ...cleanEnv, NODE_NO_WARNINGS: '1', ...extraEnv },
     });
 
     let stdout = '';
