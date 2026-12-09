@@ -518,14 +518,14 @@ describe('handlePreToolUse: pipe handling', () => {
     detectedAt: Date.now(),
   };
 
-  it('piped command is handed to rtk rewrite', () => {
+  it('pipe into a display filter is handed to rtk rewrite', () => {
     const cache = new SessionCache();
     cache.setEnvironment(ENV_WITH_RTK);
     const result = handlePreToolUse(
-      'Bash', { command: 'cat file | grep pattern' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
+      'Bash', { command: 'grep -rn pattern src | head -20' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
     );
-    // Compound commands (with |) are handed to rtk like any other command
-    expect(result).toMatchObject({ type: 'rewrite' });
+    // head only trims what the agent sees, so rtk's filtered output is still fine
+    expect(result).toMatchObject({ type: 'rewrite', command: 'rtk grep -rn pattern src | head -20' });
   });
 
   it('pipelines that rtk skips fall through to allow', () => {
@@ -562,13 +562,13 @@ describe('handlePreToolUse: pipe handling', () => {
     expect(result).toMatchObject({ type: 'rewrite' });
   });
 
-  it('piped cat | grep is handed to rtk rewrite', () => {
+  it('piped cat | grep is not rewritten: grep reads the output, not the agent', () => {
     const cache = new SessionCache();
     cache.setEnvironment(ENV_WITH_RTK);
     const result = handlePreToolUse(
       'Bash', { command: 'cat file | grep pattern' }, cache, DEFAULT_CONFIG, undefined, mockRewriteSuccess,
     );
-    expect(result).toMatchObject({ type: 'rewrite' });
+    expect((result as RewriteResult | null)?.type).not.toBe('rewrite');
   });
 
   it('chained git status && git diff is handed to rtk rewrite', () => {

@@ -209,6 +209,20 @@ segment of a compound command, so `echo ok && sed -i ...` is blocked, never
 rewritten. Each emitted rewrite, compound or not, increments the
 `rtkRewrites` counter.
 
+rtk filters output for a reader, not a parser: `rtk git log` stops at 10
+commits with a custom format (50 otherwise), and `rtk diff` prints
+`[ok] Files are identical` where `diff` prints nothing. So rig skips the
+rewrite when the output goes to a program or a file rather than to the agent
+(`src/router/rtk-guard.ts`, `feedsProgram`): a pipe into anything other than
+`head`, `tail`, `less` or `more`; a `$(...)` or backtick capture; a stdout
+redirect to a file (not `/dev/null`); or a parse-oriented flag (`--porcelain`,
+`--pretty=format:`, `--format=`, `--raw`, `-z`, `--null`, `--numstat`,
+`--name-only`, `--name-status`, `--no-abbrev`). Output a program reads never
+reaches the context window, so this costs no tokens. Separately, an `rtk rg`
+rewrite is dropped when no `rg` executable is on PATH: `rtk rg` runs the real
+binary, and where `rg` is only a shell function (Claude Code's bundled
+ripgrep) the original command works and the rewrite fails.
+
 ### Branch discipline (commit-time)
 
 A Step 1.6 check (`src/router/branch-discipline.ts`, between the test-scope
