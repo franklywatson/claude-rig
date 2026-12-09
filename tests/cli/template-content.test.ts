@@ -353,3 +353,27 @@ describe('agent tool lists — Release 2 adoptions (F1 jcodemunch + F2 graphify)
     }
   });
 });
+
+describe('skill templates — deprecation lines (release N)', () => {
+  const rows: Array<[string, string, boolean]> = [['tdd-plus','superpowers:test-driven-development',true],
+    ['verify-plus','superpowers:verification-before-completion',true],
+    ['review-plus','superpowers:requesting-code-review',false],
+    ['debug-plus','superpowers:systematic-debugging',false],
+    ['investigate','superpowers:systematic-debugging',false]];
+  it.each(rows)('%s is deprecated in favor of %s', (dir, replacement, zeroDefaultNote) => {
+    const content = read(`skills/${dir}/SKILL.md`);
+    const desc = content.match(/^description: "(.*)"$/m)?.[1] ?? '';
+    expect(desc.startsWith('Deprecated:')).toBe(true);
+    expect(desc).toContain(replacement);
+    const body = content.split('<!-- rig-generated -->')[1].trim();
+    const firstLine = body.split('\n')[0];
+    expect(firstLine.startsWith('> **Deprecated.**')).toBe(true);
+    expect(firstLine).toContain(replacement);
+    expect(firstLine).toContain("rig's hooks still apply");
+    if (zeroDefaultNote) {
+      expect(firstLine).toContain('zero-defect stays advisory');
+    } else {
+      expect(firstLine).not.toContain('zero-defect stays advisory');
+    }
+  });
+});

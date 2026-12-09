@@ -1,11 +1,13 @@
 ---
 name: investigate
-description: "Alias for debug+. Invoke when encountering any bug, test failure, or unexpected behavior. Redirects to debug+ which wraps superpowers:systematic-debugging with scout agent context."
+description: "Deprecated: use superpowers:systematic-debugging directly (rig's hooks still apply); removed in the next major release. Alias for debug+. Invoke when encountering any bug, test failure, or unexpected behavior. Redirects to debug+ which wraps superpowers:systematic-debugging with scout agent context."
 argument-hint: "[bug description or failure output]"
 user-invocable: true
 ---
 
 <!-- rig-generated -->
+
+> **Deprecated.** Use `superpowers:systematic-debugging` directly; rig's hooks still apply. This skill is removed in the next major release.
 
 # investigate — Alias for debug+
 
