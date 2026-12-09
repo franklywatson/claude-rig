@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process';
-import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync } from 'node:fs';
-import { join, resolve, basename } from 'node:path';
+import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync, renameSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, resolve, basename, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { renderTemplate } from './renderer.js';
 import { GRAPHIFY_OUT_DIR } from '../constants.js';
@@ -56,7 +57,89 @@ export class RigInstallPathError extends Error {
   }
 }
 
-export async function initCommand(projectDir: string, options: InitOptions): Promise<void> {
+/** What an init run did to files that were already on disk. */
+export interface InitReport {
+  /** Project-relative paths whose edited content was moved to `<path>.rig-backup` before replacement. */
+  backedUp: string[];
+  /** Project-relative paths replaced with the new template (unchanged since install, so no backup). */
+  replaced: string[];
+}
+
+const INSTALL_RECORD_FILE = '.rig-installed.json';
+const BACKUP_SUFFIX = '.rig-backup';
+
+/** Hashes of the files rig installed, keyed by project-relative POSIX path. */
+export interface InstallRecord {
+  root: string;
+  files: Record<string, string>;
+}
+
+export function sha256(content: string): string {
+  return createHash('sha256').update(content).digest('hex');
+}
+
+function recordKey(projectDir: string, filePath: string): string {
+  return relative(projectDir, filePath).split(sep).join('/');
+}
+
+export function readInstallRecord(projectDir: string): InstallRecord {
+  const empty: InstallRecord = { root: projectDir, files: {} };
+  const recordPath = join(projectDir, '.claude', INSTALL_RECORD_FILE);
+  if (!existsSync(recordPath)) return empty;
+  try {
+    const parsed = JSON.parse(readFileSync(recordPath, 'utf-8')) as { files?: unknown };
+    if (!parsed.files || typeof parsed.files !== 'object') return empty;
+    for (const [k, v] of Object.entries(parsed.files as Record<string, unknown>)) {
+      if (typeof v === 'string') empty.files[k] = v;
+    }
+  } catch {
+    // A corrupt record is treated as absent: every rig-marked file is then backed up.
+  }
+  return empty;
+}
+
+export function writeInstallRecord(projectDir: string, record: InstallRecord): void {
+  const recordPath = join(projectDir, '.claude', INSTALL_RECORD_FILE);
+  mkdirSync(join(projectDir, '.claude'), { recursive: true });
+  writeFileSync(recordPath, JSON.stringify({ version: 1, files: record.files }, null, 2) + '\n');
+}
+
+/**
+ * Remove a file rig shipped in an earlier release (for a later release that
+ * drops it). Unedited since install: deleted. Rig-marked but edited or
+ * unrecorded: moved to `<path>.rig-backup`. No marker: the user's file, kept.
+ */
+export function removeShippedFile(
+  path: string,
+  record: InstallRecord,
+): 'missing' | 'removed' | 'backed-up' | 'kept' {
+  const abs = resolve(record.root, path);
+  if (!existsSync(abs)) return 'missing';
+  const key = recordKey(record.root, abs);
+  const recorded = record.files[key];
+  const current = readFileSync(abs, 'utf-8');
+  let outcome: 'removed' | 'backed-up' | 'kept';
+  if (recorded !== undefined && sha256(current) === recorded) {
+    unlinkSync(abs);
+    outcome = 'removed';
+  } else if (isRigGenerated(abs)) {
+    renameSync(abs, abs + BACKUP_SUFFIX);
+    outcome = 'backed-up';
+  } else {
+    return 'kept';
+  }
+  delete record.files[key];
+  return outcome;
+}
+
+interface InstallContext {
+  projectDir: string;
+  record: InstallRecord;
+  report: InitReport;
+  force: boolean;
+}
+
+export async function initCommand(projectDir: string, options: InitOptions): Promise<InitReport> {
   const rigDistDir = options.rigDistDir ?? resolve(__dirname, '..');
   if (rigDistDir.includes('?')) {
     throw new RigInstallPathError(
@@ -101,6 +184,13 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
     mkdirSync(dir, { recursive: true });
   }
 
+  const install: InstallContext = {
+    projectDir,
+    record: readInstallRecord(projectDir),
+    report: { backedUp: [], replaced: [] },
+    force: options.force,
+  };
+
   // Copy and render hook scripts
   const hookTemplates = ['pre-tool-use.ts', 'post-tool-use.ts', 'session-start.ts'];
 
@@ -130,7 +220,7 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
       join(srcDir, 'SKILL.md'),
       join(destDir, 'SKILL.md'),
       renderContext,
-      options.force,
+      install,
     );
   }
 
@@ -139,7 +229,7 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
   for (const agentFile of agentFiles) {
     const src = join(TEMPLATES_DIR, 'agents', agentFile);
     if (!existsSync(src)) continue;
-    copyUserTemplate(src, join(claudeDir, 'agents', agentFile), renderContext, options.force);
+    copyUserTemplate(src, join(claudeDir, 'agents', agentFile), renderContext, install);
   }
 
   // Copy shared skill references (one source template, installed into each
@@ -153,7 +243,7 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
     if (!existsSync(src)) continue;
     const destDir = join(claudeDir, 'skills', ref.skill, 'references');
     mkdirSync(destDir, { recursive: true });
-    copyUserTemplate(src, join(destDir, ref.file), renderContext, options.force);
+    copyUserTemplate(src, join(destDir, ref.file), renderContext, install);
   }
 
   // Write default config
@@ -176,6 +266,9 @@ export async function initCommand(projectDir: string, options: InitOptions): Pro
 
   // Update .gitignore with rig-managed section
   updateGitignore(projectDir);
+
+  writeInstallRecord(projectDir, install.record);
+  return install.report;
 }
 
 const GITIGNORE_MARKER_START = '# --- rig-managed (do not edit below) ---';
@@ -247,20 +340,26 @@ function copyUserTemplate(
   src: string,
   dest: string,
   context: Record<string, string>,
-  force: boolean,
+  install: InstallContext,
 ): void {
-  if (!force) {
-    if (!existsSync(dest)) {
-      // File doesn't exist — write it
-      const content = readFileSync(src, 'utf-8');
-      writeFileSync(dest, renderTemplate(content, context));
-      return;
+  const rendered = renderTemplate(readFileSync(src, 'utf-8'), context);
+  const key = recordKey(install.projectDir, dest);
+  if (existsSync(dest)) {
+    // A file without the rig marker is the user's: leave it unless --force.
+    if (!install.force && !isRigGenerated(dest)) return;
+    const current = readFileSync(dest, 'utf-8');
+    if (current !== rendered) {
+      // Unchanged since install: replace silently. Edited or unrecorded: back up first.
+      if (install.record.files[key] === sha256(current)) {
+        install.report.replaced.push(key);
+      } else {
+        renameSync(dest, dest + BACKUP_SUFFIX);
+        install.report.backedUp.push(key);
+      }
     }
-    // File exists — only overwrite if it's a stale rig-generated file
-    if (!isRigGenerated(dest)) return;
   }
-  const content = readFileSync(src, 'utf-8');
-  writeFileSync(dest, renderTemplate(content, context));
+  writeFileSync(dest, rendered);
+  install.record.files[key] = sha256(rendered);
 }
 
 function resolveNpxPath(exec?: ExecFn): string {
