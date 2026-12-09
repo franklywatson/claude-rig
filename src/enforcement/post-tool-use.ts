@@ -13,6 +13,7 @@ import {
   captureGraphifyStatsViaReport,
 } from '../session/metrics.js';
 import type { ExecFn } from '../session/metrics.js';
+import { isInProject, type ExistsFn } from './project-scope.js';
 import { isShellQuotablePath } from '../shell-path.js';
 
 // Re-exported: the guard moved to src/shell-path.ts so lower layers can use it
@@ -63,13 +64,20 @@ export function handlePostToolUse(
   config: HarnessConfig,
   execFn?: ExecFn,
   toolResponse?: unknown,
+  scope?: ProjectScope,
 ): EnforcementViolation | null {
   // Batch every cache mutation this invocation makes (turn counter,
   // edited-file sets, turn-stamped history, stale key, metric counters) into a
   // single session-cache file write instead of one write per setter.
   return cache.transaction(() =>
-    runPostToolChecks(tool, args, tracker, cache, config, execFn, toolResponse),
+    runPostToolChecks(tool, args, tracker, cache, config, execFn, toolResponse, scope),
   );
+}
+
+/** Project-scope inputs for stale-test tracking; both default to the real environment. */
+export interface ProjectScope {
+  projectRoot?: string;
+  exists?: ExistsFn;
 }
 
 /**
@@ -130,6 +138,7 @@ function runPostToolChecks(
   config: HarnessConfig,
   execFn?: ExecFn,
   toolResponse?: unknown,
+  scope?: ProjectScope,
 ): EnforcementViolation | null {
   const metric = incrementMetric(tool, args);
   if (metric) {
@@ -177,7 +186,9 @@ function runPostToolChecks(
     // (nextTurn) past the cache counter; the effective turn is the max.
     tracker.setTurn(Math.max(turn, tracker.getTurn()));
 
-    if (filePath) {
+    const root = scope?.projectRoot ?? process.cwd();
+    // Only files inside the project (and outside nested worktrees) are tracked.
+    if (filePath && isInProject(filePath, root, scope?.exists)) {
       tracker.recordEdit(filePath);
 
       // Persist to the session cache: hooks run as separate processes, so the
@@ -189,8 +200,10 @@ function runPostToolChecks(
         cache.addEditedFile(filePath, category);
         cache.recordEditTurn(filePath, turn);
       }
+    }
 
-      // Constitutional check on edited test files. Edit delivers the inserted
+    if (filePath) {
+      // Constitutional (not project-scoped: a mock in any edited stack test matters) check on edited test files. Edit delivers the inserted
       // text in `new_string`; Write delivers the full file body in `content`.
       // Read both or Write-created files skip the check entirely.
       const content = (args.content as string) ?? (args.new_string as string) ?? '';

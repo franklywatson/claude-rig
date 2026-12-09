@@ -8,6 +8,24 @@ import { SessionCache } from '../../src/session/cache.js';
 import type { HarnessConfig } from '../../src/types.js';
 import { DEFAULT_CONFIG } from '../../src/config.js';
 
+describe('stale-test project scoping', () => {
+  it('ignores edits outside the project and in nested worktrees', () => {
+    const cache = new SessionCache('/tmp/scope-test-' + Math.random());
+    const scope = { projectRoot: '/work/proj', exists: () => false };
+    const run = (file: string) =>
+      handlePostToolUse('Edit', { file_path: file }, new FileTracker(), cache, DEFAULT_CONFIG, undefined, undefined, scope);
+    run('/private/tmp/scratch/gate.ts');
+    run('/work/proj/.worktrees/other/src/x.ts');
+    run('/work/proj/notes.txt');
+    run('/work/proj/src/real.ts');
+    expect(cache.getEditHistory().map(e => e.file)).toEqual(['/work/proj/src/real.ts']);
+    const out = run('/work/proj/src/real2.ts');
+    expect(out?.message).toContain('/work/proj/src/real.ts');
+    expect(out?.message).not.toContain('gate.ts');
+    expect(out?.message).not.toContain('other/src/x.ts');
+  });
+});
+
 describe('compound Bash failure advisories', () => {
   const bt = 'npm run build && npm test';
   const tl = 'npm test && npm run lint';
