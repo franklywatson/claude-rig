@@ -21,8 +21,21 @@ import { readFileSync } from 'node:fs';
     buildSessionStart = session.buildSessionStart;
     const cache = await import('{{RIG_DIST_PATH}}/session/cache.js');
     SessionCache = cache.SessionCache;
-  } catch {
-    // rig dist not available — don't block the session
+  } catch (err) {
+    // rig dist not available — fail open, but say so: otherwise the session
+    // looks normal with routing and enforcement silently off.
+    const warning =
+      '[rig] WARNING: rig hooks are installed but rig could not be loaded from ' +
+      '{{RIG_DIST_PATH}}. Routing and enforcement are OFF for this session. ' +
+      'Re-run `rig init` to repair the install.';
+    console.error(warning);
+    if (process.env.RIG_DEBUG) console.error('[rig] load error:', err);
+    console.log(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'SessionStart',
+        additionalContext: warning,
+      },
+    }));
     process.exit(0);
   }
 
