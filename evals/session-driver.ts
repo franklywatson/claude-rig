@@ -24,6 +24,22 @@ export function buildClaudeArgs(prompt: string, model: string): string[] {
   ];
 }
 
+/** Environment for a scenario's nested session: the parent env, the temp project
+ *  dir, and the scenario's own variables (e.g. the agent-teams flag) on top. */
+export function buildSessionEnv(
+  base: NodeJS.ProcessEnv,
+  dir: string,
+  scenario: Pick<Scenario, 'env'>,
+): NodeJS.ProcessEnv {
+  const env = { ...base, ...(scenario.env ?? {}), CLAUDE_PROJECT_DIR: dir };
+  // An operator shell with the agent-teams flag set must not leak into scenarios
+  // that do not ask for it (sdd-typed-dispatch would turn flaky).
+  if (!scenario.env || !('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' in scenario.env)) {
+    delete env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
+  }
+  return env;
+}
+
 /**
  * Ownership predicate for a session-cache fragment. Returns true only when the
  * fragment's `cwd` field EQUALS one of `ownedDirs` — never a substring match
@@ -87,7 +103,11 @@ function trackSessionFragments(dir: string, reg: TeardownRegistry): void {
  *  a cap that tight biases results toward timeouts on legitimately long
  *  design turns. Driver errors are contained per-run by runScenario, so a
  *  timeout now degrades to one failed run, never a crash of the whole eval. */
-export function makeLiveDriver(reg: TeardownRegistry, timeoutMs = 600000): DriveSessionFn {
+export function makeLiveDriver(
+  reg: TeardownRegistry,
+  timeoutMs = 600000,
+  exec: typeof execFileSync = execFileSync,
+): DriveSessionFn {
   return async (scenario: Scenario, model: string): Promise<string> => {
     const dir = mkdtempSync(join(tmpdir(), 'rig-eval-'));
     reg.track(dir);
@@ -95,15 +115,15 @@ export function makeLiveDriver(reg: TeardownRegistry, timeoutMs = 600000): Drive
     // hooks key their session cache to the temp project — not to this
     // orchestrator's repo (inherited from the parent env). This keeps the
     // nested fragment self-contained and reclaimable by cwd-ownership teardown.
-    const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
+    const env = buildSessionEnv(process.env, dir, scenario);
     // Bound rig init too — an unbounded hang here stalls the eval forever
     // (the same failure class the claude timeout guards against).
-    execFileSync('rig', ['init'], { cwd: dir, stdio: 'ignore', env, timeout: 120000 });
+    exec('rig', ['init'], { cwd: dir, stdio: 'ignore', env, timeout: 120000 });
     writeFileSync(join(dir, 'BRIEF.md'), readFileSync(join(process.cwd(), scenario.briefFile), 'utf-8'));
     if (scenario.projectFiles) materializeProjectFiles(dir, scenario.projectFiles);
     let out: string;
     try {
-      out = execFileSync('claude', buildClaudeArgs(scenario.prompt, model), {
+      out = exec('claude', buildClaudeArgs(scenario.prompt, model), {
         cwd: dir,
         env,
         encoding: 'utf-8',

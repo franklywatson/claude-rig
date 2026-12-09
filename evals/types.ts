@@ -7,11 +7,18 @@ export type InvariantKind =
   | 'loop-optin-present' // transcript fires the loop opt-in (loop-specific tokens)
   | 'loop-optin-absent' // transcript does NOT offer the loop trajectory
   | 'sections-present' // an opted-in design carries the three required sections
-  | 'jcodemunch-tool-used'; // the agent followed a divert/advisory and called an mcp__jcodemunch__ tool
+  | 'jcodemunch-tool-used' // the agent followed a divert/advisory and called an mcp__jcodemunch__ tool
+  | 'skill-invoked' // a Skill tool_use for `skill` (namespace prefix ignored) is in the transcript
+  | 'skill-not-invoked' // NO Skill tool_use for `skill` is in the transcript
+  | 'typed-dispatch' // an Agent/Task tool_use dispatched subagent_type 'implementer'
+  | 'team-offer' // the visible output carries the sdd+ team-mode offer wording
+  | 'hook-advisory'; // a failing run's hook output is a zero-defect ADVISORY, not a block
 
 export interface Invariant {
   kind: InvariantKind;
   description: string;
+  /** Skill name, for skill-invoked / skill-not-invoked. */
+  skill?: string;
 }
 
 /** A file materialized into the scaffolded temp project before the run. */
@@ -24,7 +31,7 @@ export interface ProjectFile {
 
 export interface Scenario {
   id: string;
-  mode: 'positive' | 'negative' | 'sections';
+  mode: 'positive' | 'negative' | 'sections' | 'reach' | 'dispatch' | 'remap';
   /** Path to the brief fixture, relative to repo root. */
   briefFile: string;
   /** The scripted prompt handed to `claude -p`. */
@@ -33,6 +40,9 @@ export interface Scenario {
   /** Extra files copied into the temp project after `rig init` (e.g. a fixture
    *  codebase for routing/divert scenarios). Optional. */
   projectFiles?: ProjectFile[];
+  /** Extra environment variables for the spawned `claude -p` session (e.g. the
+   *  experimental agent-teams flag). Optional. */
+  env?: Record<string, string>;
 }
 
 export interface RunResult {
