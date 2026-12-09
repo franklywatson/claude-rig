@@ -43,6 +43,15 @@ describe('config', () => {
     expect(merged.rules.tool_routing.jcodemunch_divert_outline_bytes).toBe(8192);
   });
 
+  it('defaults workflow.skill_pointers to advise and keeps an override through mergeConfigs', () => {
+    expect(DEFAULT_CONFIG.rules.workflow?.skill_pointers).toBe('advise');
+    const override = structuredClone(DEFAULT_CONFIG);
+    override.rules.workflow!.skill_pointers = 'silent';
+    const merged = mergeConfigs(structuredClone(DEFAULT_CONFIG), override);
+    expect(merged.rules.workflow?.skill_pointers).toBe('silent');
+    expect(merged.rules.workflow?.team_execution).toBe('offer');
+  });
+
   describe('loadConfig', () => {
     it('returns default config when file does not exist', async () => {
       const config = await loadConfig('/nonexistent/path/.harness.yaml');

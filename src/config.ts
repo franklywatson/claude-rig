@@ -55,6 +55,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
       isolation_strategy: 'auto',
       team_execution: 'offer',
       typed_agent_enforcement: 'advise',
+      skill_pointers: 'advise',
     },
     enforcement: {
       default_level: 'advise',

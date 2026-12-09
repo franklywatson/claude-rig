@@ -128,6 +128,15 @@ function runPostToolChecks(
       }
       cache.setPhase(phase);
     }
+
+    // Pointers from superpowers' planning skills to rig's opt-in skills.
+    // Advisory only, once per skill per session; the phase is not touched.
+    const pointerLevel = config.rules.workflow?.skill_pointers ?? 'advise';
+    const pointerName = bareSkillName(args.skill);
+    const pointer = pointerName ? SKILL_POINTERS[pointerName] : undefined;
+    if (pointer && pointerLevel !== 'silent' && cache.shouldAdvise(`pointer:${pointerName}`, 1000)) {
+      violations.push({ level: 'advise', message: pointer });
+    }
   }
 
   // Track file edits
@@ -270,6 +279,19 @@ export const SKILL_PHASE_MAP: Record<string, string> = {
   'loop-design': 'brain+',
   'gated-plan': 'plan+',
 };
+
+/** Advisory text shown once after a superpowers planning skill, keyed by
+ * bare skill name. These point at rig skills; they never change the phase. */
+const SKILL_POINTERS: Record<string, string> = {
+  brainstorming:
+    'If this system will run unattended (scheduled or headless, third-party APIs, model components, long-lived), the `loop-design` skill adds a signal-stack design; otherwise ignore this.',
+  'writing-plans':
+    'If this plan will be executed by subagents with independent tasks, the `gated-plan` skill adds the `Depends on:` contract team mode needs, and `sdd+` runs it with typed agents; otherwise ignore this.',
+};
+
+function bareSkillName(skill: unknown): string | null {
+  return typeof skill === 'string' ? (skill.split(':').pop() ?? null) : null;
+}
 
 /** Map a Skill tool invocation's skill name to a chain phase, stripping any
  * plugin namespace prefix (`my-plugin:tdd-plus` → `tdd-plus`). */
