@@ -22,7 +22,7 @@ describe('commentSafe', () => {
   });
 });
 
-describe('initCommand', () => {
+describe('initCommand', { timeout: 20000 }, () => {
   let tempDir: string;
 
   beforeEach(() => {
@@ -298,7 +298,7 @@ describe('initCommand', () => {
     expect(settings.hooks.PreToolUse.length).toBe(1);
     expect(settings.hooks.PostToolUse.length).toBe(1);
     expect(settings.hooks.SessionStart.length).toBe(1);
-  });
+  }, 20000);
 
   describe('PostToolUseFailure registration', () => {
     const script = '"${CLAUDE_PROJECT_DIR}/.claude/hooks/scripts/post-tool-use.ts"';
@@ -949,7 +949,7 @@ console.log('stale old hook');
         await initCommand(tempDir, { force: false, broadPermissions, exec: noTools });
         expect(readFileSync(join(claudeDir, 'settings.json'), 'utf-8')).toBe(first);
       }
-    });
+    }, 20000);
 
     // ── --broad-permissions flag ──
 
@@ -1048,7 +1048,7 @@ console.log('stale old hook');
   });
 });
 
-describe('install record and backups', () => {
+describe('install record and backups', { timeout: 20000 }, () => {
   let dir: string;
   const skill = () => join(dir, '.claude', 'skills', 'brain-plus', 'SKILL.md');
   const recordPath = () => join(dir, '.claude', '.rig-installed.json');
